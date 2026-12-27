@@ -4,6 +4,8 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import os
+import tempfile
 from pathlib import Path
 import re
 import subprocess
@@ -44,10 +46,18 @@ def main():
     info = source_info(args.source)
     if args.output:
         info.update(status=args.status, recorded_at=datetime.now(timezone.utc).isoformat())
-        temp = args.output.with_name(args.output.name + '.tmp')
-        temp.write_text(json.dumps(info, ensure_ascii=False, indent=2) + '\n')
-        temp.chmod(0o644)
-        temp.replace(args.output)
+        fd, name = tempfile.mkstemp(prefix='.install-info-', dir=args.output.parent)
+        temp = Path(name)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                json.dump(info, stream, ensure_ascii=False, indent=2)
+                stream.write('\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+                os.fchmod(stream.fileno(), 0o644)
+            os.replace(temp, args.output)
+        finally:
+            temp.unlink(missing_ok=True)
     else:
         print(json.dumps(info, ensure_ascii=False))
 

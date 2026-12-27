@@ -5,6 +5,8 @@ import argparse
 import gzip
 import hashlib
 import io
+import os
+import tempfile
 import json
 from pathlib import Path
 import re
@@ -20,9 +22,9 @@ def git(*args):
 
 
 def validate(tag):
-    for name in ('install.sh', 'flask_app.py', 'scripts/install.sh', 'scripts/install_metadata.py',
+    for name in ('install.sh', 'main.go', 'go.mod', 'go.sum', 'scripts/install.sh', 'scripts/install_metadata.py',
                  'scripts/backup.sh', 'scripts/uninstall.sh', 'public/index.html',
-                 'deploy/caddy-manager.service', 'requirements-flask.txt'):
+                 'deploy/caddy-manager.service'):
         if not (ROOT / name).is_file():
             raise ValueError(f'缺少发布所需文件：{name}')
     version = (ROOT / 'VERSION').read_text().strip()
@@ -55,26 +57,49 @@ def build(tag, output):
     manifest = json.dumps({'version': version, 'tag': tag, 'commit': commit},
                           sort_keys=True, indent=2).encode() + b'\n'
     timestamp = int(git('show', '-s', '--format=%ct', commit))
+    # Build static Linux release binaries from the checked, tagged source.
+    binaries = {}
+    with tempfile.TemporaryDirectory(prefix="caddy-manager-build-") as temp:
+        for arch in ("amd64", "arm64"):
+            binary = Path(temp) / f"caddy-manager-linux-{arch}"
+            env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH=arch)
+            subprocess.run(["go", "build", "-trimpath", "-buildvcs=false",
+                            "-ldflags=-s -w -buildid=", "-o", str(binary), "."],
+                           cwd=ROOT, env=env, check=True)
+            binaries[binary.name] = binary.read_bytes()
     content = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(archive), mode='r:') as source, \
          tarfile.open(fileobj=content, mode='w', format=tarfile.PAX_FORMAT) as target:
         for member in source:
             if not (member.isfile() or member.isdir()):
                 raise ValueError(f'发布包不允许链接或特殊文件：{member.name}')
-            if member.name == 'caddy-manager/release.json':
+            if member.name == 'caddy-manager/release.json' or member.name.startswith('caddy-manager/bin/'):
                 raise ValueError('release.json 由打包工具生成，不应提交到源码。')
             target.addfile(member, source.extractfile(member) if member.isfile() else None)
         info = tarfile.TarInfo('caddy-manager/release.json')
         info.size, info.mode, info.mtime = len(manifest), 0o644, timestamp
         target.addfile(info, io.BytesIO(manifest))
+        directory = tarfile.TarInfo("caddy-manager/bin")
+        directory.type, directory.mode, directory.mtime = tarfile.DIRTYPE, 0o755, timestamp
+        target.addfile(directory)
+        for name, binary in binaries.items():
+            info = tarfile.TarInfo(f"caddy-manager/bin/{name}")
+            info.size, info.mode, info.mtime = len(binary), 0o755, timestamp
+            target.addfile(info, io.BytesIO(binary))
     output.mkdir(parents=True, exist_ok=True)
     package = output / 'caddy-manager.tar.gz'
     with package.open('wb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', filename='', mtime=0) as zipped:
         zipped.write(content.getvalue())
     installer = output / 'install.sh'
     installer.write_bytes(subprocess.check_output(['git', '-C', str(ROOT), 'show', f'{commit}:install.sh']))
+    binary_paths = []
+    for name, binary in binaries.items():
+        path = output / name
+        path.write_bytes(binary)
+        path.chmod(0o755)
+        binary_paths.append(path)
     (output / 'SHA256SUMS').write_text(''.join(
-        f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in (package, installer)))
+        f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in (package, installer, *binary_paths)))
     (output / 'RELEASE_NOTES.md').write_text(notes)
     return commit
 

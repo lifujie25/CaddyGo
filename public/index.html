@@ -2,80 +2,256 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1e7a50">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#edf2ff">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="Caddy Manager">
-  <title>Caddy Manager Lite</title>
-  <link rel="icon" href="/favicon.ico" sizes="any">
-  <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Caddy Manager Go">
+  <title>Caddy Manager Go</title>
+  <link rel="icon" href="/favicon.ico?v=2" sizes="any">
+  <link rel="icon" href="/icon-192.png?v=2" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <section id="auth-screen" class="auth-screen hidden">
-    <div class="auth-card">
-      <p class="eyebrow">PERSONAL SERVER</p>
-      <h1 id="auth-title">登录 Caddy Manager</h1>
-      <p id="auth-subtitle" class="subtitle">请输入管理员账号和密码。</p>
-      <form id="auth-form">
-        <label>管理员账号<input id="auth-username" required autocomplete="username" placeholder="admin"></label>
-        <label>密码<input id="auth-password" type="password" required autocomplete="new-password" placeholder="至少 8 位"></label>
-        <label id="confirm-row">确认密码<input id="auth-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码"></label>
-        <p id="auth-error" class="auth-error" role="alert"></p>
-        <button class="button primary auth-submit" id="auth-submit" type="submit">完成设置</button>
-      </form>
+    <div class="auth-layout glass">
+      <div class="auth-visual">
+        <div class="brand"><span class="brand-mark"><img src="/icon-192.png?v=2" alt="" width="43" height="43"></span><span class="brand-name">Caddy Manager <span class="go-badge">Go</span></span></div>
+        <div class="auth-orbit"><div class="orbit-ring orbit-one"></div><div class="orbit-ring orbit-two"></div><div class="auth-core"><img src="/icon-512.png?v=2" alt="" width="135" height="135"></div><span class="orbit-dot"></span></div>
+        <div class="visual-copy"><h2>你的网络。<br>尽在掌握。</h2><p>反向代理 · HTTPS 证书 · 动态 DNS</p></div>
+      </div>
+      <div class="auth-card">
+        <div class="brand auth-mobile-brand"><span class="brand-mark"><img src="/icon-192.png?v=2" alt="" width="43" height="43"></span><span class="brand-name">Caddy Manager <span class="go-badge">Go</span></span></div>
+        <div class="auth-heading">
+          <span class="lock-badge"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span>
+          <h1 id="auth-title">欢迎回来</h1>
+          <p id="auth-subtitle" class="subtitle">请输入管理员账号和密码。</p>
+        </div>
+        <form id="auth-form">
+          <label>管理员账号<input id="auth-username" required autocomplete="username" placeholder="请输入账号"></label>
+          <label>密码<div class="password-field"><input id="auth-password" type="password" required autocomplete="current-password" placeholder="请输入密码"><button type="button" id="password-toggle" class="icon-button password-toggle" aria-label="显示密码"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div></label>
+          <label id="confirm-row">确认密码<input id="auth-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码"></label>
+          <label id="setup-token-row" class="hidden">初始化令牌<input id="setup-token" type="password" autocomplete="off"></label>
+          <p id="auth-error" class="auth-error" role="alert"></p>
+          <button class="button primary auth-submit" id="auth-submit" type="submit">进入控制台 <span aria-hidden="true">→</span></button>
+        </form>
+        <div class="auth-foot"><span class="small-dot"></span> 本地管理控制台</div>
+      </div>
     </div>
   </section>
 
-  <main id="app" class="shell hidden">
-    <header class="topbar">
-      <div>
-        <p class="eyebrow">PERSONAL SERVER</p>
-        <h1>Caddy Manager</h1>
-        <p class="subtitle">用一个简单页面管理反向代理和自动 HTTPS。</p>
+  <div id="app" class="workspace hidden">
+    <aside class="sidebar glass">
+      <div class="brand"><span class="brand-mark"><img src="/icon-192.png?v=2" alt="" width="43" height="43"></span><div><span class="brand-name">Caddy Manager <span class="go-badge">Go</span></span><small>网络控制台</small></div></div>
+      <nav class="navigation" aria-label="控制台">
+        <button class="nav-item active" data-page="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><span>总览</span></button>
+        <button class="nav-item" data-page="proxy"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg><span>反向代理</span><span class="nav-count" id="nav-proxy-count">0</span></button>
+        <button class="nav-item" data-page="redirect"><svg viewBox="0 0 24 24"><path d="M4 17v-5a5 5 0 0 1 5-5h10m-5-5 5 5-5 5"/><path d="M4 21h.01"/></svg><span>重定向</span><span class="nav-count" id="nav-redirect-count">0</span></button>
+        <button class="nav-item" data-page="certs"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg><span>证书管理</span></button>
+        <button class="nav-item" data-page="ddns"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg><span>动态 DNS</span><span class="nav-count" id="nav-ddns-count">0</span></button>
+        <button class="nav-item" data-page="providers"><svg viewBox="0 0 24 24"><path d="M8 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm4-2 9 9m-3-6 3-3M15 19l3-3"/></svg><span>DNS 服务商</span></button>
+        <button class="nav-item" data-page="access"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="M8 12h8m-4-4v8"/></svg><span>黑白名单</span></button>
+        <button class="nav-item" data-page="settings"><svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.2 2.2m8.4 8.4 2.2 2.2m0-12.8-2.2 2.2m-8.4 8.4-2.2 2.2"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg><span>系统设置</span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="engine-box"><span class="engine-icon"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg></span><div><strong>内置代理引擎</strong><span id="status" class="engine-state">正在连接</span></div></div>
+        <button class="nav-item logout" id="logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5"/></svg><span>退出登录</span></button>
       </div>
-      <div class="top-actions"><div class="status-pill" id="status"><span class="dot"></span>检测中</div><button class="button secondary" id="logout"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 5H5v14h5M14 8l4 4-4 4M8 12h10"/></svg></span>退出登录</button></div>
-    </header>
+    </aside>
 
-    <section class="toolbar card">
-      <div>
-        <h2>反代站点</h2>
-        <p class="muted">保存时会先校验配置，成功后才应用到 Caddy。</p>
-      </div>
-      <div class="toolbar-actions">
-        <button class="button secondary" id="backup"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14"/></svg></span>导出配置</button>
-        <label class="button secondary file-button"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 20h14" transform="rotate(180 12 12)"/></svg></span>导入配置<input id="restore" type="file" accept="application/json"></label>
-        <button class="button primary" id="add"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>添加站点</button>
-      </div>
-    </section>
+    <main class="main-content">
+      <header class="page-header">
+        <div class="brand mobile-brand"><span class="brand-mark"><img src="/icon-192.png?v=2" alt="" width="43" height="43"></span><span class="brand-name">Caddy Manager <span class="go-badge">Go</span></span></div>
+        <div><div class="page-kicker" id="page-kicker">控制台</div><h1 id="page-title">总览</h1><p id="page-description">管理你的网络服务。</p></div>
+        <div class="header-status"><span class="presence-dot"></span><span id="header-status-text">正在连接</span></div>
+      </header>
 
-    <section id="empty" class="card empty hidden">
-      <div class="empty-icon">＋</div>
-      <h2>还没有反代站点</h2>
-      <p class="muted">添加第一个域名后，Caddy 会自动申请 HTTPS 证书。</p>
-      <button class="button primary" id="empty-add">添加站点</button>
-    </section>
+      <section id="page-overview" class="page">
+        <div class="metric-grid">
+          <button class="metric glass" data-jump="proxy"><div class="metric-icon blue"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></div><span>反向代理规则</span><strong id="metric-sites">0</strong><small id="metric-sites-caption">0 条已启用</small></button>
+          <button class="metric glass" data-jump="proxy"><div class="metric-icon violet"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/><circle cx="12" cy="12" r="9"/></svg></div><span>监听端口</span><strong id="metric-ports">0</strong><small>按端口管理路由</small></button>
+          <button class="metric glass" data-jump="certs"><div class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></div><span>HTTPS 证书</span><strong id="metric-certs">0</strong><small id="metric-certs-caption">0 张有效证书</small></button>
+          <button class="metric glass" data-jump="ddns"><div class="metric-icon cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg></div><span>动态 DNS 任务</span><strong id="metric-ddns">0</strong><small id="metric-ddns-caption">0 条已启用</small></button>
+        </div>
+        <div class="overview-grid">
+          <section class="panel glass"><div class="panel-header"><div><h2>监听端口</h2><p>每个端口可配置多条域名转发规则</p></div><button class="button secondary" data-jump="proxy">管理规则 →</button></div><div id="overview-ports" class="summary-list"></div></section>
+          <section class="panel glass"><div class="panel-header"><div><h2>快捷操作</h2><p>配置网络服务</p></div></div><div class="quick-list"><button id="quick-add" class="quick-action"><span class="quick-icon blue">＋</span><span><strong>添加监听端口</strong><small>在端口下管理子规则</small></span><span class="quick-arrow">›</span></button><button id="quick-ddns" class="quick-action"><span class="quick-icon cyan">↻</span><span><strong>创建 DDNS</strong><small>同步公网 IPv4 / IPv6</small></span><span class="quick-arrow">›</span></button><button class="quick-action" data-jump="providers"><span class="quick-icon violet">⌁</span><span><strong>DNS 服务商</strong><small>查看 API 凭据配置</small></span><span class="quick-arrow">›</span></button></div></section>
+        </div>
+      </section>
 
-    <section id="sites" class="sites"></section>
-    <p id="message" class="message" role="status"></p>
-  </main>
+      <section id="page-proxy" class="page hidden">
+        <div class="toolbar glass"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="site-search" type="search" placeholder="搜索名称、域名、上游或端口" aria-label="搜索反代规则"></div><div class="toolbar-actions"><button class="button secondary" id="expand-all">收起全部</button><button class="button primary" id="add">＋ 添加监听端口</button></div></div>
+        <section id="empty" class="empty glass hidden"><div class="empty-icon">＋</div><h2>还没有监听端口</h2><p>创建一个 HTTP 或 HTTPS 监听端口，再添加域名和上游地址。</p><button class="button primary" id="empty-add">添加监听端口</button></section>
+        <p id="no-results" class="muted hidden">没有匹配的规则。</p><div id="sites" class="listener-list"></div>
+      </section>
+
+      <section id="page-redirect" class="page hidden">
+        <div class="toolbar glass"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="redirect-search" type="search" placeholder="搜索来源域名、目标网址或端口" aria-label="搜索重定向"></div><button class="button primary" id="redirect-add">＋ 添加重定向</button></div>
+        <section id="redirect-empty" class="empty glass hidden"><div class="empty-icon">↗</div><h2>暂无重定向规则</h2><p>将一个域名的访问自动跳转至指定网址。</p><button class="button primary" id="redirect-empty-add">添加重定向</button></section>
+        <p id="redirect-no-results" class="muted hidden">没有匹配的重定向规则。</p>
+        <div id="redirect-list" class="listener-list"></div>
+      </section>
+
+      <section id="page-certs" class="page hidden">
+        <div class="info-banner glass"><span class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>自动 HTTPS 已内置</strong><p>启用 HTTPS 后优先复用已管理的证书，其余域名自动申请及续期，并自动重定向 HTTP。</p></div></div>
+        <div class="toolbar glass"><div><h2>SSL / TLS 证书</h2><p class="muted">独立申请泛域名或单域名证书，自动续期</p></div><button class="button primary" id="cert-add">＋ 申请证书</button></div>
+        <div id="managed-certificates" class="managed-cert-list"></div>
+        <div class="panel glass"><div class="panel-header"><div><h2>HTTPS 规则证书状态</h2><p>查看每条规则使用的证书、复用来源和到期时间</p></div></div><div id="certificate-list" class="table-list"></div></div>
+      </section>
+
+      <section id="page-ddns" class="page hidden">
+        <div class="toolbar glass"><div><h2>动态 DNS 任务</h2><p class="muted">每 5 分钟检查公网 IP，变化时更新 A / AAAA。</p></div><button class="button primary" id="ddns-add">＋ 添加任务</button></div>
+        <p class="hint hidden" id="ddns-mode">当前运行模式已关闭真实 DDNS 更新。</p>
+        <div id="ddns-empty" class="empty glass hidden"><div class="empty-icon">↻</div><h2>暂无 DDNS 任务</h2><p>添加 DNS 记录以自动同步公网地址。</p></div><section id="ddns-jobs" class="table-list glass"></section>
+      </section>
+
+      <section id="page-providers" class="page hidden">
+        <div class="info-banner glass"><span class="metric-icon violet">⌁</span><div><strong>DNS API 凭据</strong><p>证书 DNS-01 与 DDNS 共用凭据。填写对应服务商的受限 API 密钥即可使用。</p></div></div>
+        <div id="provider-list" class="provider-grid"></div>
+      </section>
+
+      <section id="page-access" class="page hidden">
+        <div class="toolbar glass"><div><h2>IP 访问控制</h2><p class="muted">配置固定 IP 黑白名单与自动封禁规则，绑定监听端口或子规则。</p></div><div class="access-toolbar-actions"><button class="button secondary" id="access-add">＋ IP 名单</button><button class="button primary" id="access-auto-add">＋ 自动封禁规则</button></div></div>
+        <div id="access-empty" class="empty glass hidden"><div class="empty-icon">⊘</div><h2>暂无访问控制规则</h2><p>可创建固定 IP 名单，或自定义访问频率与自动封禁时长。</p></div>
+        <div id="access-list" class="table-list glass"></div>
+      </section>
+
+      <section id="page-settings" class="page hidden">
+        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>路由规则配置</h2><p>导出站点规则 JSON，或导入已有备份。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div></div>
+        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral">内置</span></div><p class="muted" id="settings-mode"></p></div>
+        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>数据存储</h2><p>SQLite 数据库与证书存储位于程序目录</p></div><span class="tag neutral">SQLite</span></div><div class="storage-list"><span>数据库 <code>caddy-manager.db</code></span><span>管理员表 <code>administrator</code></span><span>监听端口表 <code>listeners</code></span><span>黑白名单表 <code>access_policies</code></span><span>代理及重定向规则表 <code>sites</code></span><span>DDNS 任务表 <code>ddns_jobs</code></span><span>独立证书表 <code>certificate_requests</code></span><span>DNS 凭据表 <code>dns_credentials</code></span><span>证书及 ACME 账户 <code>certificates/</code></span></div></div>
+        <button class="button secondary settings-logout" id="settings-logout">退出登录</button>
+      </section>
+      <p id="message" class="message hidden" role="status"></p>
+    </main>
+  </div>
 
   <dialog id="editor">
-    <form method="dialog" id="site-form" class="dialog-card">
-      <div class="dialog-head"><div><p class="eyebrow">SITE CONFIG</p><h2 id="dialog-title">添加站点</h2></div><button class="icon-button cancel-edit" type="button" aria-label="关闭">×</button></div>
+    <form id="site-form" class="dialog-card">
+      <div class="dialog-head"><div><h2 id="dialog-title">添加子规则</h2><p>配置域名和目标服务</p></div><button class="icon-button cancel-edit" type="button" aria-label="关闭">×</button></div>
+      <label>规则备注<input id="note" maxlength="120" placeholder="例如：NAS、家庭助手" autocomplete="off"></label>
       <label>域名<input id="domain" required placeholder="ha.example.com" autocomplete="off"></label>
-      <label>上游地址<input id="upstream" required placeholder="127.0.0.1:8123" autocomplete="off"></label>
-      <label>上游协议<select id="upstreamProtocol"><option value="http">HTTP</option><option value="https">HTTPS</option></select></label>
-      <label>备注（可选）<input id="note" maxlength="120" placeholder="例如：家庭助手、NAS、测试环境" autocomplete="off"></label>
-      <label class="switch-row"><input id="enabled" type="checkbox" checked><span>启用此站点</span></label>
-      <p class="hint">证书由 Caddy 自动申请和续期。域名需要解析到服务器，且 80/443 端口可访问。</p>
+      <div class="form-grid upstream-grid"><label>上游协议<select id="upstreamProtocol"><option value="http">HTTP</option><option value="https">HTTPS</option></select></label><label>上游地址<input id="upstream" required placeholder="192.168.1.10:8123" autocomplete="off"></label></div>
+      <label id="dns-row">证书验证方式<select id="dnsProvider"><option value="">自动 HTTP / TLS</option><option value="cloudflare">Cloudflare DNS-01</option><option value="alidns">阿里云 DNS-01</option><option value="tencentcloud">腾讯云 DNS-01</option></select></label>
+      <label>黑白名单<select id="site-access"></select></label>
+      <fieldset class="site-ddns-switches"><legend>动态 DNS</legend>
+        <label class="switch-row"><input id="site-ddns-ipv4" type="checkbox" class="form-switch"><span>IPv4 (A)</span></label>
+        <label class="switch-row"><input id="site-ddns-ipv6" type="checkbox" class="form-switch"><span>IPv6 (AAAA)</span></label>
+      </fieldset>
+      <div id="site-ddns-config" class="hidden">
+        <label>DDNS 服务商<select id="site-ddns-provider"><option value="cloudflare">Cloudflare</option><option value="alidns">阿里云</option><option value="tencentcloud">腾讯云 DNSPod</option></select></label>
+      </div>
+      <p id="site-ddns-hint" class="hint hidden"></p>
+      <label class="switch-row"><input id="enabled" type="checkbox" checked><span>启用此规则</span></label>
+      <p class="hint" id="https-hint">开启 HTTPS 即自动申请、续期及 HTTP 重定向。泛域名证书请选择 DNS 验证方式。</p>
       <p id="editor-error" class="auth-error" role="alert"></p>
       <div class="dialog-actions"><button class="button secondary cancel-edit" type="button">取消</button><button class="button primary" id="save" type="submit">保存并应用</button></div>
     </form>
   </dialog>
+
+  <dialog id="redirect-editor">
+    <form id="redirect-form" class="dialog-card">
+      <div class="dialog-head"><div><h2 id="redirect-title">添加重定向</h2><p>从来源域名跳转至目标网址</p></div><button class="icon-button redirect-cancel" type="button" aria-label="关闭">×</button></div>
+      <label>监听端口<select id="redirect-listener"></select></label>
+      <div class="form-grid"><label>监听协议<select id="redirect-scheme"><option value="https">HTTPS · 自动证书</option><option value="http">HTTP</option></select></label><label>端口<input id="redirect-port" type="number" required min="1" max="65535"></label></div>
+      <label>来源域名<input id="redirect-domain" required placeholder="old.example.com" autocomplete="off"></label>
+      <label>目标网址<input id="redirect-url" type="url" required maxlength="2048" placeholder="https://new.example.com" autocomplete="off"></label>
+      <label>重定向状态码<select id="redirect-code"><option value="302">302 · 临时重定向</option><option value="301">301 · 永久重定向</option><option value="307">307 · 临时（保留请求方法）</option><option value="308">308 · 永久（保留请求方法）</option></select></label>
+      <label class="switch-row"><input id="redirect-preserve" type="checkbox" checked><span>保留原请求路径及查询参数</span></label>
+      <p class="hint" id="redirect-example">目标网址可设置基础路径。需要跳转到固定页面时，请取消保留路径。</p>
+      <label id="redirect-dns-row">证书验证方式<select id="redirect-dns"><option value="">自动 HTTP / TLS</option><option value="cloudflare">Cloudflare DNS-01</option><option value="alidns">阿里云 DNS-01</option><option value="tencentcloud">腾讯云 DNS-01</option></select></label>
+      <p class="hint hidden" id="redirect-certificate-hint"></p>
+      <label>黑白名单<select id="redirect-access"></select></label>
+      <label>规则备注（可选）<input id="redirect-note" maxlength="120" autocomplete="off"></label>
+      <label class="switch-row"><input id="redirect-enabled" type="checkbox" checked><span>启用此规则</span></label>
+      <p class="auth-error" id="redirect-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button secondary redirect-cancel" type="button">取消</button><button class="button primary" id="redirect-save" type="submit">保存并应用</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="port-check-editor">
+    <form id="port-check-form" class="dialog-card">
+      <div class="dialog-head"><div><h2 id="port-check-title">公网端口检测</h2><p>从外部网络验证 TCP 端口是否可连接</p></div><button class="icon-button port-check-cancel" type="button" aria-label="关闭">×</button></div>
+      <label>地址类型<select id="port-check-family"><option value="ipv4">IPv4</option><option value="ipv6">IPv6</option></select></label>
+      <p class="hint">检测时通过 ipify 获取公网出口 IP，并将 IP 和端口发送至 Globalping 的外部探测节点。检测报告可能公开，TCP 可达仅代表端口连接成功。</p>
+      <p class="hint hidden" id="port-check-local-note">当前代理仅监听本机回环地址。公网端口检测反映出口 IP 的连通情况，成功时也可能是其他设备在响应。</p>
+      <section id="port-check-result" class="probe-result" aria-live="polite"></section>
+      <p id="port-check-error" class="auth-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button secondary port-check-cancel" type="button">关闭</button><button class="button primary" id="port-check-run" type="submit">开始检测</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="group-editor"><form id="group-form" class="dialog-card"><div class="dialog-head"><div><h2 id="group-title">添加监听端口</h2><p id="group-description"></p></div><button class="icon-button group-cancel" type="button" aria-label="关闭">×</button></div><div class="form-grid"><label>监听协议<select id="group-scheme"><option value="https">HTTPS</option><option value="http">HTTP</option></select></label><label>监听端口<input id="group-port" type="number" required min="1" max="65535"></label></div><label>端口名称（可选）<input id="group-name" maxlength="80" placeholder="例如 NAS、家用服务"></label><label>黑白名单<select id="group-access"></select></label><label class="switch-row"><input id="group-enabled" type="checkbox" checked><span>启用监听端口</span></label><p class="hint">同一端口可配置多个域名子规则。至少有一条启用的子规则时才启动监听。HTTPS 自动重定向。</p><p id="group-error" class="auth-error" role="alert"></p><div class="dialog-actions"><button class="button secondary group-cancel" type="button">取消</button><button class="button primary" id="group-save" type="submit">保存端口</button></div></form></dialog>
+
+  <dialog id="access-editor">
+    <form id="access-form" class="dialog-card">
+      <div class="dialog-head"><div><h2 id="access-title">添加黑白名单</h2><p>配置可复用的 IP 访问控制规则</p></div><button class="icon-button access-cancel" type="button" aria-label="关闭">×</button></div>
+      <label>名单名称<input id="access-name" required maxlength="80" placeholder="例如 内网访问、阻止恶意 IP"></label>
+      <label>名单类型<select id="access-mode"><option value="deny">黑名单 · 禁止名单内的 IP</option><option value="allow">白名单 · 仅允许名单内的 IP</option><option value="auto">自动封禁 · 按访问行为限制</option></select></label>
+      <div id="access-auto-fields" class="hidden">
+        <div class="form-grid"><label>检测窗口（秒）<input id="access-window" type="number" min="1" max="3600" value="60"></label><label>达到请求次数<input id="access-threshold" type="number" min="1" max="10000" value="100"></label></div>
+        <div class="form-grid access-ban-duration"><label>封禁时长<input id="access-ban-duration" type="number" min="1" max="10080" value="10"></label><label>单位<select id="access-ban-unit"><option value="1">秒</option><option value="60" selected>分钟</option><option value="3600">小时</option></select></label></div>
+        <details id="access-filters" class="advanced-options"><summary>指定访问类型（可选）</summary>
+          <label>HTTP 方法<input id="access-methods" placeholder="例如 POST, GET"></label>
+          <label>访问路径前缀<textarea id="access-paths" rows="3" placeholder="/login&#10;/.env"></textarea></label>
+          <label>响应状态码<input id="access-statuses" placeholder="例如 401, 403, 404"></label>
+          <label>User-Agent 关键字<textarea id="access-agents" rows="2" placeholder="每行一个关键字"></textarea></label>
+          <p class="muted">每项内任一条件匹配即可，各项同时生效。留空时统计全部请求。设置响应状态码后，只有匹配的响应才计数。</p>
+        </details>
+        <p class="hint">从 IP 首次匹配访问开始统计，在窗口内达到次数后自动封禁并返回 HTTP 429。封禁期结束自动解除。</p>
+      </div>
+      <label><span id="access-networks-label">IP 地址或网段</span><textarea id="access-networks" rows="4" required placeholder="192.168.1.0/24&#10;10.0.0.5&#10;2001:db8::/32"></textarea></label>
+      <p class="hint">每行填写一个 IPv4、IPv6 或 CIDR 网段。匹配直接连接的 IP；使用 CDN 时，该 IP 可能是 CDN 节点。端口和子规则均设置名单时，两者同时生效。</p>
+      <p id="access-error" class="auth-error" role="alert"></p>
+      <div class="dialog-actions"><button class="button secondary access-cancel" type="button">取消</button><button class="button primary" id="access-save" type="submit">保存并应用</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="access-bans"><section class="dialog-card">
+    <div class="dialog-head"><div><h2>自动封禁记录</h2><p id="access-bans-title"></p></div><button class="icon-button ban-close" type="button" aria-label="关闭">×</button></div>
+    <div id="access-bans-list" class="table-list"></div>
+    <div class="dialog-actions"><button class="button secondary ban-close" type="button">关闭</button><button class="button secondary" id="access-bans-refresh" type="button">刷新</button></div>
+  </section></dialog>
+
+  <dialog id="ddns-editor">
+    <form id="ddns-form" class="dialog-card">
+      <div class="dialog-head"><div><h2 id="ddns-title">添加 DDNS</h2><p>自动保持 DNS 记录与公网 IP 一致</p></div><button type="button" id="ddns-close" class="icon-button" aria-label="关闭">×</button></div>
+      <label>DNS 服务商<select id="job-provider"><option value="cloudflare">Cloudflare</option><option value="alidns">阿里云</option><option value="tencentcloud">腾讯云 DNSPod</option></select></label>
+      <label>记录域名<input id="job-domain" placeholder="home.example.com" required></label>
+      <details class="advanced-options" id="job-advanced"><summary>高级设置（可选）</summary><label>DNS 解析区域<input id="job-zone" placeholder="留空自动推断，如 example.com"></label><p class="muted">仅在 DNS 服务商托管单独委托的子域时手动指定。</p></details>
+            <fieldset class="ddns-family-picker"><legend>记录类型（可同时选择）</legend>
+        <label><input id="job-ipv4" type="checkbox" checked><span><strong>A</strong><small>IPv4</small></span></label>
+        <label><input id="job-ipv6" type="checkbox"><span><strong>AAAA</strong><small>IPv6</small></span></label>
+      </fieldset>
+      <label class="switch-row"><input id="job-enabled" type="checkbox" checked><span>启用 DDNS</span></label>
+      <p class="hint">选中的记录将更新为对应公网 IP。如果某种公网地址不可用，将保留该类型的现有记录。</p>
+      <p id="ddns-error" class="auth-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" id="ddns-cancel">取消</button><button type="submit" class="button primary" id="ddns-save">保存</button></div>
+    </form>
+  </dialog>
+  <dialog id="cert-editor"><form id="cert-form" class="dialog-card">
+    <div class="dialog-head"><div><h2 id="cert-title">申请 SSL / TLS 证书</h2><p>DNS-01 验证，无需创建反代规则</p></div><button class="icon-button cert-cancel" type="button" aria-label="关闭">×</button></div>
+    <label>证书域名<input id="cert-domain" placeholder="*.example.com 或 example.com" required autocomplete="off"></label>
+    <label>证书签发机构<select id="cert-issuer"><option value="letsencrypt">Let's Encrypt</option><option value="zerossl">ZeroSSL</option></select></label>
+    <label id="cert-email-row">联系邮箱（ZeroSSL EAB）<input id="cert-email" type="email" maxlength="254" autocomplete="email" placeholder="name@example.com"></label>
+    <label>DNS 服务商<select id="cert-provider"><option value="cloudflare">Cloudflare</option><option value="alidns">阿里云 AliDNS</option><option value="tencentcloud">腾讯云 DNSPod</option></select></label>
+    <label class="switch-row" id="cert-root-row"><input id="cert-include-root" type="checkbox"><span>同时申请根域名证书</span></label>
+    <label class="switch-row"><input id="cert-enabled" type="checkbox" checked><span>启用自动签发和续期</span></label>
+    <p class="hint" id="cert-hint">泛域名 *.example.com 覆盖一级子域名，根域名需单独申请。相符的 HTTPS 反代规则会自动选用证书。</p>
+    <p class="auth-error" id="cert-error" role="alert"></p>
+    <div class="dialog-actions"><button class="button secondary cert-cancel" type="button">取消</button><button class="button primary" type="submit" id="cert-save">申请证书</button></div>
+  </form></dialog>
+  <dialog id="provider-editor"><form id="provider-form" class="dialog-card">
+    <div class="dialog-head"><div><h2 id="provider-title">配置 DNS 服务商</h2><p>凭据保存在本地 SQLite 数据库，仅显示配置状态</p></div><button class="icon-button provider-cancel" type="button" aria-label="关闭">×</button></div>
+    <label id="credential-id-row"><span id="credential-id-label">API 密钥 ID</span><input id="credential-id" autocomplete="off" placeholder="请输入 ID"></label>
+    <label><span id="credential-secret-label">API 密钥</span><input id="credential-secret" type="password" autocomplete="new-password" required placeholder="请输入密钥"></label>
+    <p class="hint" id="credential-hint"></p><p class="auth-error" id="provider-error" role="alert"></p>
+    <div class="dialog-actions"><button class="button secondary provider-cancel" type="button">取消</button><button class="button primary" id="provider-save" type="submit">保存凭据</button></div>
+  </form></dialog>
+  <dialog id="cert-details"><section class="dialog-card"><div class="dialog-head"><div><h2>证书明细</h2><p id="detail-domain"></p></div><button class="icon-button" type="button" id="detail-close" aria-label="关闭">×</button></div><div id="detail-fields" class="certificate-details"></div><div class="dialog-actions"><button type="button" class="button secondary" id="detail-dismiss">关闭</button></div></section></dialog>
   <script src="/app.js"></script>
+  <script type="module" src="/liquid-glass/glass.js"></script>
 </body>
 </html>

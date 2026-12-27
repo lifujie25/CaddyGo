@@ -32,32 +32,33 @@
 | --- | --- |
 | 面板程序 | `/opt/caddy-manager/` |
 | 版本及安装状态 | `/opt/caddy-manager/VERSION`、`/opt/caddy-manager/install-info.json` |
-| 管理员、站点、生成的 Caddyfile、配置备份 | `/var/lib/caddy-manager/` |
+| 管理员、站点、DDNS 数据库 | `/opt/caddy-manager/caddy-manager.db` |
 | 面板环境配置 | `/etc/caddy-manager.env` |
 | 面板服务 | `/etc/systemd/system/caddy-manager.service` |
-| Caddy 服务覆盖配置 | `/etc/systemd/system/caddy.service.d/caddy-manager.conf` |
+| 历史版 Caddy 服务覆盖配置（仅迁移场景） | `/etc/systemd/system/caddy.service.d/caddy-manager.conf` |
 | 安装前配置和备份脚本输出 | `/var/backups/caddy-manager/` |
-| Caddy 证书及账户存储 | 由 Caddy 用户环境和存储配置决定，必须在目标机器核实 |
+| Caddy 证书及账户存储 | `/opt/caddy-manager/certificates/`，迁移时复制原有证书存储 |
 
 查看服务：
 
 ```bash
 sudo systemctl status caddy-manager
-sudo systemctl status caddy
 ```
 
 ## 三种备份的范围
 
 | 方式 | 包含 | 不包含 |
 | --- | --- | --- |
-| 面板中的“导出” | 站点规则 JSON | 账号、程序、服务配置、证书 |
-| `scripts/backup.sh` | 指定的面板数据目录和环境文件 | 程序、systemd 服务与覆盖配置、Caddy 自身证书和账户存储 |
+| 面板中的“导出” | 站点规则 JSON | 账号、DDNS 任务、程序、服务配置、证书 |
+| `scripts/backup.sh` | SQLite 数据库、证书及账户存储目录和环境文件 | 程序及 systemd 服务文件 |
 | 安装脚本的自动备份 | 当时存在的 `/etc/caddy/Caddyfile`、面板环境文件、Caddy 覆盖配置、旧版本及安装记录 | 完整程序及运行数据，不等于升级前的完整备份 |
 
 默认安装可使用：
 
 ```bash
+sudo systemctl stop caddy-manager
 sudo /opt/caddy-manager/scripts/backup.sh
+sudo systemctl start caddy-manager
 ```
 
 备份脚本不会读取或解析环境文件。使用自定义路径时，明确传入实际值，例如：
@@ -69,9 +70,9 @@ sudo env CADDY_MANAGER_DATA=/实际数据目录 \
   /opt/caddy-manager/scripts/backup.sh
 ```
 
-执行前保证期间没有面板配置写入；必要时停止面板服务，Caddy 可继续提供已有代理。完成后恢复面板服务。不要在运行中把多次不同状态的文件混成一份备份。
+执行前停止 caddy-manager 服务，完成一致性备份后恢复服务。单进程模式下停止服务也会停止代理。
 
-备份包含账号哈希和站点信息，使用受限目录保存。用 `tar -tzf` 检查归档文件列表，再解压到独立临时目录验证所需文件、JSON 格式和 Caddyfile，避免直接覆盖正在运行的目录。额外备份旧程序和 Caddy 实际存储后，才具备相应范围的整机恢复材料。
+备份包含账号哈希、站点、DDNS 信息及可能存在的 DNS API 凭据，使用受限目录保存。用 `tar -tzf` 检查归档文件列表，再解压到独立临时目录验证数据库结构和证书目录，避免直接覆盖正在运行的目录。额外备份旧程序和 Caddy 实际存储后，才具备相应范围的整机恢复材料。
 
 ## 恢复步骤
 
@@ -82,11 +83,11 @@ sudo env CADDY_MANAGER_DATA=/实际数据目录 \
 ### 恢复面板数据和程序
 
 1. 确认需要恢复的时间点、程序版本、备份内容和目标路径，先备份当前状态。
-2. 将归档解压到临时目录，检查 `sites.json`、已有账号的 `auth.json`、Caddyfile、环境文件；尚未设置账号的备份可能没有 `auth.json`。
+2. 将归档解压到临时目录，检查 caddy-manager.db、certificates/ 和环境文件。
 3. 停止面板写入。保留当前数据目录和配置后，再恢复选定备份；使用匹配的数据与程序版本，不能默认旧程序支持新数据格式。
 4. 恢复或核对环境配置、面板服务和 Caddy 覆盖配置中的路径。程序损坏时从已保存的对应版本源码恢复。仅恢复数据归档不能恢复丢失的程序与服务文件。
-5. 核对服务用户的访问权限。默认面板用户为 `caddy`，管理员文件权限为 `600`，面板环境文件为 `600`；不要一律放宽为全员可写。
-6. 使用实际 Caddy 二进制校验恢复的 Caddyfile；成功后再按实际服务配置重载 Caddy、启动面板。修改 systemd 文件后需先执行 `systemctl daemon-reload`。
+5. 核对服务用户的访问权限。默认面板用户为 `caddy`，SQLite 文件权限为 `600`，面板环境文件为 `600`；不要一律放宽为全员可写。
+6. 启动 caddy-manager，程序会读取数据库并在进程内校验、应用代理配置。修改 systemd 文件后需先执行 systemctl daemon-reload。
 7. 验证原账号登录、完整站点列表、代理、HTTPS 和服务状态。结果正常后再结束维护，保留前一份备份。
 
 Caddy 证书存储的恢复需要匹配它的实际存储位置和权限，独立安排。不要把站点 JSON 导入成功当作证书或整机恢复成功。

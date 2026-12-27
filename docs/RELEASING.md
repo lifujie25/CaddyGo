@@ -26,7 +26,7 @@
 
 ## 准备一个版本
 
-以下用下一个版本 `v1.0.2` 举例，它尚未发布。需要更新时再完成：
+以下用 `v2.0.0` 举例。后续发布新版本时更新版本号：
 
 1. 将 `VERSION` 和 README 的“当前版本”同步为 `1.0.2`。
 2. 将本次内容从 CHANGELOG 的“未归入新版本”移到 `## 1.0.2 — YYYY-MM-DD`，使用实际发布日期，并保留历史版本说明。
@@ -35,7 +35,7 @@
 
    ```bash
    bash scripts/check.sh
-   .venv/bin/python scripts/release.py --tag v1.0.2 --check
+   python3 scripts/release.py --tag v2.0.0 --check
    ```
 
 5. 检查差异，将本次修改保存并推送到 `main`。如果主动使用了分支，再合并；不要求必须走 PR。
@@ -50,33 +50,38 @@
 git switch main
 git pull --ff-only
 git status --short
-git tag -a v1.0.2 -m "Caddy Manager 1.0.2"
-git push origin v1.0.2
+git tag -a v2.0.0 -m "Caddy Manager Go 2.0.0"
+git push origin v2.0.0
 ```
 
 `Release` 工作流会：
 
 1. 确认标签代码已经包含在远端 `main` 的历史中，标签、VERSION、README 和 CHANGELOG 对应。
-2. 在 Python 3.11、3.12 下运行统一检查，并在隔离 Debian 12、Ubuntu 24.04 容器中验证真实安装、旧版本升级和恢复。
+2. 在 Go 1.27.5 或更高补丁版本以及 Python 3 环境中运行统一检查，并在隔离 Debian 12、Ubuntu 24.04 容器中验证真实安装、旧版本升级和恢复。
 3. 从干净的标签提交打包，拒绝标签与当前提交不一致、缺少说明、存在更高版本等情况。
 4. 先创建不可公开安装的 Release 草稿并上传全部附件，成功后才公开并标为最新版本。这个草稿步骤由工作流自动完成，不需要额外点击发布。
 
 工作流在仓库内串行发布，避免多个版本同时更新最新版本。发布检查失败时不会公开新 Release；上传中断可能留下草稿，修复环境问题后可重跑。已经正式发布的版本不会被重跑覆盖；代码需要改动时另发新版本。
 
+## 本机推送与 Docker Hub 发布
+
+在仓库内保存改动后运行 `bash push.sh --release "发布说明"`。本机仅做检查、Git 提交及标签推送。GitHub Actions 在 Linux 验收预编译安装包，公开对应 Release 后再构建 Docker Hub 多架构镜像。仓库 Actions Secret `DOCKERHUB_TOKEN` 必须是有写权限的访问令牌，默认 Docker Hub 用户 `lifj25`，可用 Repository variable `DOCKERHUB_USERNAME` 覆盖。无令牌时 Docker 发布步骤失败，GitHub Release 仍可下载；补充 Secret 后重新运行失败的 Docker job，或在 Actions 的 Docker Hub 工作流输入已发布标签手动重试。
+
 ## 发布附件
 
 | 附件 | 内容 |
 | --- | --- |
-| `caddy-manager.tar.gz` | 对应提交中纳入 Git 的源码，另带 `release.json` 记录完整提交号和标签 |
+| `caddy-manager.tar.gz` | 对应提交中纳入 Git 的源码与 Linux 双架构二进制，另带 `release.json` 记录完整提交号和标签 |
 | `install.sh` | 同一提交的正式安装入口 |
-| `SHA256SUMS` | 上述两个附件的 SHA256 校验值 |
+| `caddy-manager-linux-amd64` / `caddy-manager-linux-arm64` | 可直接运行的单文件程序 |
+| `SHA256SUMS` | 安装包、入口脚本及二进制的 SHA256 校验值 |
 
 GitHub 自带的 “Source code” 下载和上述安装包不同，自动生成的源码包没有 `release.json`，不用于新安装入口。
 
 本地也可从干净的已打标签提交生成同样附件：
 
 ```bash
-.venv/bin/python scripts/release.py --tag v1.0.2
+python3 scripts/release.py --tag v2.0.0
 ```
 
 输出在 `dist/`，不会提交到 Git。相同提交和工具链重复打包应得到相同校验值。打包只读取 Git 已跟踪内容，因此应在提交前确认没有误纳入凭据或数据；忽略的 `.venv/`、`.local/` 和 `dist/` 不会进入包。
@@ -89,13 +94,13 @@ GitHub 自带的 “Source code” 下载和上述安装包不同，自动生成
 2. 对实际下载的包运行两种发行版的 `--package` 检查，覆盖新安装、旧版升级、账号/站点/环境/本地证书保留、服务重启、备份数据恢复和卸载保留数据。
 3. 在隔离环境另做程序版本回滚演练，按下文核对；现有 `--package` 检查不包含这一步。
 
-以下命令在仓库目录运行，以已公开的本次标签 `v1.0.2` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
+以下命令在仓库目录运行，以已公开的本次标签 `v2.0.0` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
 
 ```bash
 (
   set -euo pipefail
-  caddy_release_tag=v1.0.2
-  caddy_release_repo=https://github.com/weidaye1122/CaddyManager
+  caddy_release_tag=v2.0.0
+  caddy_release_repo=https://github.com/lifujie25/CaddyManager-go
   caddy_release_dir="$(mktemp -d)"
   trap 'rm -rf -- "$caddy_release_dir"' EXIT
 
@@ -121,7 +126,7 @@ GitHub 自带的 “Source code” 下载和上述安装包不同，自动生成
   done
   cmp "$caddy_release_dir/latest/SHA256SUMS" "$caddy_release_dir/$caddy_release_tag/SHA256SUMS"
   tar -xzf "$caddy_release_dir/$caddy_release_tag/caddy-manager.tar.gz" -C "$caddy_release_dir"
-  .venv/bin/python - "$caddy_release_dir/caddy-manager" "$caddy_release_tag" <<'PY'
+  python3 - "$caddy_release_dir/caddy-manager" "$caddy_release_tag" <<'PY'
 import subprocess
 import sys
 from pathlib import Path
@@ -133,9 +138,9 @@ if info['tag'] != sys.argv[2] or info['commit'] != commit:
     raise SystemExit('发布包版本或提交身份不一致，已停止验收。')
 print(f"发布包身份正确：{info['tag']} ({info['commit']})")
 PY
-  .venv/bin/python scripts/check_linux.py --base debian:bookworm-slim \
+  python3 scripts/check_linux.py --base debian:bookworm-slim \
     --package "$caddy_release_dir/$caddy_release_tag/caddy-manager.tar.gz"
-  .venv/bin/python scripts/check_linux.py --base ubuntu:24.04 \
+  python3 scripts/check_linux.py --base ubuntu:24.04 \
     --package "$caddy_release_dir/$caddy_release_tag/caddy-manager.tar.gz"
 )
 ```
@@ -172,3 +177,7 @@ PY
 已有 `v1.0.1` 记录证明标签源码通过隔离 Linux 检查，公开附件通过下载、校验和解包检查；实际附件的隔离安装及完整程序版本回滚没有记录为已完成。本次补齐后续验收约定，不追记为历史通过。
 
 后续按需要发布递增版本。版本公开、安装检查和现有服务器升级分别说明，不把发布成功当作服务器已经更新。
+
+## Go 单文件发布
+
+发布工具同时生成 Linux AMD64 和 ARM64 两个独立静态二进制，SHA256SUMS 包含各文件校验值。使用者可下载与设备架构匹配的一个文件直接运行。代码仓库保留 Go 源码和前端文件。程序首次启动在可执行文件同级建立 SQLite 数据库及证书目录，更新时保留这两个运行数据项。

@@ -10,6 +10,7 @@ from pathlib import Path
 import secrets
 import shutil
 import socket
+import sqlite3
 import ssl
 import subprocess
 import tarfile
@@ -17,8 +18,9 @@ import threading
 import time
 import urllib.request
 
-DATA = Path('/var/lib/caddy-manager')
 APP = Path('/opt/caddy-manager')
+DATA = APP
+LEGACY_DATA = Path('/var/lib/caddy-manager')
 ENV = Path('/etc/caddy-manager.env')
 checks = []
 client = None
@@ -73,7 +75,18 @@ def install(source):
 
 
 def snapshot():
-    return {name: (DATA / name).read_bytes() for name in ('auth.json', 'sites.json', 'Caddyfile')}
+    if (APP / 'caddy-manager.db').exists():
+        with sqlite3.connect(APP / 'caddy-manager.db') as db:
+            account = db.execute("SELECT username,salt,password_hash,algorithm FROM administrator").fetchone()
+            sites = db.execute("SELECT id,domain,upstream,upstream_protocol,enabled,note,dns_provider,listen_port,listen_scheme FROM sites ORDER BY position").fetchall()
+        return account, sites
+    account = json.loads((LEGACY_DATA / 'auth.json').read_text())
+    sites = json.loads((LEGACY_DATA / 'sites.json').read_text())
+    return (account['username'],account['salt'],account['hash'],account.get('algorithm','')), [
+        (site['id'],site['domain'],site['upstream'],site.get('upstreamProtocol','http'),
+         int(site.get('enabled',True)),site.get('note',''),site.get('dnsProvider',''),
+         site.get('listenPort',443),site.get('listenScheme','https')) for site in sites
+    ]
 
 
 def https_request(ca):
@@ -124,11 +137,17 @@ def main():
         api('auth/setup', 'POST', {**credentials, 'confirmPassword': password})
         site = api('sites', 'POST', dict(domain='qa.localhost', upstream='127.0.0.1:18081',
                                         enabled=True, note='preserve during upgrade'))
-        ca = eventually(lambda: next(iter(Path('/var/lib/caddy').rglob('pki/authorities/local/root.crt')), None))
+        ca = eventually(lambda: next((p for directory in (DATA, Path('/var/lib/caddy')) for p in directory.rglob('pki/authorities/local/root.crt')), None))
         leaf = eventually(lambda: https_request(ca))
         root_certificate = ca.read_bytes()
         shutil.copyfile(ca, '/usr/local/share/ca-certificates/caddy-manager-qa.crt')
         run('update-ca-certificates')
+        # Go caches the platform root pool after first use. Restart to read the new CA.
+        if (APP / 'caddy-manager').exists():
+            run('systemctl', 'restart', 'caddy-manager')
+            new_client()
+            eventually(lambda: api('auth/status'))
+            api('auth/login', 'POST', credentials)
         api(f'sites/{site["id"]}/certificate', 'POST')
         eventually(lambda: api('sites')[0]['certificate']['state'] == 'active')
         passed('real Caddy reverse proxy and trusted local HTTPS certificate work')
@@ -138,17 +157,20 @@ def main():
         install(Path('/candidate'))
         api('auth/login', 'POST', credentials)
         assert snapshot() == preserved
-        assert ENV.read_bytes() == environment
+        preserved = snapshot()
+        assert 'CADDY_MANAGER_QA_PRESERVE=yes' in ENV.read_text()
+        environment = ENV.read_bytes()
+        assert api('status')['embedded']
         assert ca.read_bytes() == root_certificate
         assert eventually(lambda: https_request(ca)) == leaf
-        assert (DATA / 'auth.json').stat().st_mode & 0o777 == 0o600
+        assert (DATA / 'caddy-manager.db').stat().st_mode & 0o777 == 0o600
         info = json.loads((APP / 'install-info.json').read_text())
         assert info['status'] == 'ready'
         assert info['version'] == Path('/candidate/VERSION').read_text().strip()
         assert info['source'] == ('release' if Path('/candidate/release.json').exists() else 'directory')
         passed('upgrade/reinstall preserves account, sites, config, environment and certificate bytes')
 
-        for service in ('caddy', 'caddy-manager'):
+        for service in ('caddy-manager',):
             assert run('systemctl', 'is-enabled', service) == 'enabled'
             assert run('systemctl', 'show', '--property=Restart', '--value', service) == 'on-failure'
             old_pid = run('systemctl', 'show', '--property=MainPID', '--value', service)
@@ -162,21 +184,19 @@ def main():
         api('auth/login', 'POST', credentials)
         assert snapshot() == preserved
         assert eventually(lambda: https_request(ca)) == leaf
-        passed('both services restart after a simulated crash and retain data')
+        passed('single embedded manager service restarts after a simulated crash and retains data')
 
         run('systemctl', 'stop', 'caddy-manager')
         archive = Path(run('bash', str(APP / 'scripts/backup.sh')).splitlines()[-1])
         assert archive.stat().st_mode & 0o777 == 0o600
         with tarfile.open(archive) as saved:
             names = saved.getnames()
-            assert 'var/lib/caddy-manager/auth.json' in names
+            assert 'opt/caddy-manager/caddy-manager.db' in names
             assert 'etc/caddy-manager.env' in names
-        run('systemctl', 'stop', 'caddy')
-        shutil.rmtree(DATA)
+        (DATA / 'caddy-manager.db').unlink()
+        shutil.rmtree(DATA / 'certificates')
         ENV.unlink()
         run('tar', '-xzf', str(archive), '-C', '/')
-        run('caddy', 'validate', '--config', str(DATA / 'Caddyfile'), '--adapter', 'caddyfile')
-        run('systemctl', 'start', 'caddy')
         run('systemctl', 'start', 'caddy-manager')
         new_client()
         eventually(lambda: api('auth/status'))
@@ -187,11 +207,12 @@ def main():
         passed('real backup archive restores account, sites, environment and proxy operation')
 
         run('bash', str(APP / 'scripts/uninstall.sh'))
-        assert (DATA / 'auth.json').read_bytes() == preserved['auth.json']
-        assert (DATA / 'sites.json').read_bytes() == preserved['sites.json']
+        assert snapshot() == preserved
+        assert ENV.read_bytes() == environment
         assert not Path('/etc/systemd/system/caddy-manager.service').exists()
-        assert run('systemctl', 'is-active', 'caddy') == 'active'
-        passed('uninstall keeps panel data and leaves Caddy running')
+        legacy_active = subprocess.run(['systemctl','is-active','--quiet','caddy'],check=False).returncode == 0
+        assert legacy_active == (args.scenario == 'upgrade')
+        passed('uninstall keeps data and restores legacy service only on migration')
         succeeded = True
     finally:
         server.shutdown()

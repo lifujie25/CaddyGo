@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   check:
-    name: Release unit / Python ${{ matrix.python }}
+    name: Release unit / Go + Python ${{ matrix.python }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -32,15 +35,37 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           python scripts/release.py --tag "$RELEASE_TAG" --check
       - name: Run checks
-        run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install -r requirements-dev.txt
-          bash scripts/check.sh
+        run: bash scripts/check.sh
+
+  package:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package tagged source and Linux binaries
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python scripts/release.py --tag "$RELEASE_TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
 
   linux:
+    needs: package
     name: Release Linux / ${{ matrix.distro }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -53,16 +78,51 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify install, upgrade and recovery
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+      - name: Verify actual packaged binaries, install, upgrade and recovery
         env:
           TEST_BASE: ${{ matrix.base }}
-        run: python3 scripts/check_linux.py --base "$TEST_BASE"
+        run: python3 scripts/check_linux.py --base "$TEST_BASE" --package dist/caddy-manager.tar.gz
       - name: Show diagnostic logs on failure
         if: failure()
         run: find .local/linux-tests -name run.log -exec tail -n 100 {} \;
 
+  container-check:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: BINARY_SOURCE=release-binary
+          load: true
+          tags: caddy-manager-go:smoke
+      - name: Check unprivileged container and persisted data
+        run: |
+          docker volume create caddy-manager-smoke
+          docker run -d --name caddy-manager-smoke -p 127.0.0.1:17080:7080 -v caddy-manager-smoke:/data caddy-manager-go:smoke
+          trap 'docker logs caddy-manager-smoke; docker rm -f caddy-manager-smoke; docker volume rm caddy-manager-smoke' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 2 http://127.0.0.1:17080/api/auth/status | python3 -c 'import sys,json; assert json.load(sys.stdin)["setupRequired"]'; then
+              docker exec caddy-manager-smoke test -f /data/caddy-manager.db
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+
   publish:
-    needs: [check, linux]
+    needs: [package, linux, container-check]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -70,13 +130,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/download-artifact@v4
         with:
-          python-version: '3.12'
-      - name: Package tagged source
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: python scripts/release.py --tag "$RELEASE_TAG"
+          name: release-assets
+          path: dist
+      - name: Verify checksums
+        run: cd dist && sha256sum -c SHA256SUMS
       - name: Publish complete release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,8 +148,14 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft \
-              --title "$RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md
           fi
-          gh release upload "$RELEASE_TAG" dist/caddy-manager.tar.gz dist/install.sh dist/SHA256SUMS --clobber
+          gh release upload "$RELEASE_TAG" dist/caddy-manager.tar.gz dist/install.sh dist/caddy-manager-linux-amd64 dist/caddy-manager-linux-arm64 dist/SHA256SUMS --clobber
           gh release edit "$RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md --draft=false --latest
+
+  docker:
+    needs: publish
+    uses: ./.github/workflows/docker-publish.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

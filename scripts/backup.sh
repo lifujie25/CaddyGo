@@ -2,8 +2,9 @@
 set -Eeuo pipefail
 umask 077
 
-DATA_DIR="${CADDY_MANAGER_DATA:-/var/lib/caddy-manager}"
+DATA_DIR="${CADDY_MANAGER_DATA:-/opt/caddy-manager}"
 ENV_FILE="${CADDY_MANAGER_ENV_FILE:-/etc/caddy-manager.env}"
+CERT_STORAGE="${CADDY_MANAGER_CERT_STORAGE:-$DATA_DIR/certificates}"
 BACKUP_DIR="${CADDY_MANAGER_BACKUP_DIR:-/var/backups/caddy-manager}"
 timestamp="$(date +%Y%m%d-%H%M%S)"
 archive="$BACKUP_DIR/caddy-manager-$timestamp.tar.gz"
@@ -13,5 +14,9 @@ if [[ "${EUID}" -ne 0 ]]; then
   exit 1
 fi
 mkdir -p "$BACKUP_DIR"
-tar -czf "$archive" -C / "$DATA_DIR" "${ENV_FILE#/}"
+if systemctl is-active --quiet caddy-manager.service; then
+  echo "请先停止 caddy-manager 服务以获得一致的数据库及证书备份。" >&2
+  exit 1
+fi
+tar -czf "$archive" -C / "${DATA_DIR#/}/caddy-manager.db" "${CERT_STORAGE#/}" "${ENV_FILE#/}"
 echo "$archive"

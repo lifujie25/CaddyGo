@@ -1,0 +1,20 @@
+.git
+.local
+**/node_modules
+**/__pycache__
+**/.DS_Store
+*.env
+.env*
+**/*.db
+**/*.db-*
+**/*.pem
+**/*.key
+**/certificates
+**/backups
+**/data
+legacy
+flask_app.py
+# Only release binaries are required from the local build directory.
+dist/*
+!dist/caddy-manager-linux-amd64
+!dist/caddy-manager-linux-arm64

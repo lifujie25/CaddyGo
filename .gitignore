@@ -36,3 +36,16 @@ logs/
 *.log
 *.log.*
 .DS_Store
+
+ddns.json
+/caddy-manager
+/caddy-dns
+/bin/
+
+caddy-manager.db
+caddy-manager.db-*
+certificates/
+.legacy-json-*/
+
+# LiquidGlass-Vue build dependencies
+/frontend/node_modules/

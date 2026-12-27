@@ -38,7 +38,7 @@ class ReleaseFlow(unittest.TestCase):
         files = {
             'VERSION': '1.0.1\n', 'README.md': '当前版本：`1.0.1`\n',
             'CHANGELOG.md': '# 更新记录\n\n## 未归入新版本\n\n- Future\n\n## 1.0.1 — 2026-11-03\n\n- Release notes.\n',
-            '.gitignore': '.local/\ndist/\n', 'flask_app.py': '# Fixture\n',
+            '.gitignore': '.local/\ndist/\n', 'main.go': 'package main\nfunc main() {}\n', 'go.mod': 'module fixture\ngo 1.26.0\n', 'go.sum': '',
             'scripts/install.sh': '#!/bin/bash\nexit 99 # Must never execute in tests\n',
             'scripts/backup.sh': '# Fixture\n', 'scripts/uninstall.sh': '# Fixture\n',
             'public/index.html': '<html>Fixture</html>\n',
@@ -96,6 +96,17 @@ prepare_release "$WORK_DIR"
     def checksum(self):
         digest = hashlib.sha256((self.assets / 'caddy-manager.tar.gz').read_bytes()).hexdigest()
         (self.assets / 'SHA256SUMS').write_text(f'{digest}  caddy-manager.tar.gz\n')
+
+    def test_install_metadata_never_follows_predictable_temporary_symlink(self):
+        victim = self.base / 'victim'
+        victim.write_text('unchanged')
+        target = self.base / 'install-info.json'
+        target.with_suffix('.json.tmp').symlink_to(victim)
+        subprocess.run([sys.executable, str(ROOT / 'scripts/install_metadata.py'), str(self.repo),
+                        '--output', str(target), '--status', 'ready'], check=True)
+        self.assertEqual(victim.read_text(), 'unchanged')
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(json.loads(target.read_text())['status'], 'ready')
 
     def test_package_is_reproducible_and_identifies_exact_commit(self):
         (self.repo / '.local').mkdir()

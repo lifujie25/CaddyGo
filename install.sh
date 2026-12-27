@@ -15,7 +15,7 @@ download() {
 # Separate download checks from root/service operations for isolated tests.
 prepare_release() {
   local work_dir="$1"
-  local repo_url="${CADDY_MANAGER_REPO:-https://github.com/weidaye1122/CaddyManager}"
+  local repo_url="${CADDY_MANAGER_REPO:-https://github.com/lifujie25/CaddyManager-go}"
   local ref="${CADDY_MANAGER_VERSION:-latest}"
   local base_url archive expected actual version file
   repo_url="${repo_url%/}"
@@ -24,7 +24,7 @@ prepare_release() {
   elif [[ "$ref" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     base_url="$repo_url/releases/download/$ref"
   else
-    echo "版本必须为 latest 或正式标签（例如 v1.0.1）；开发源码请使用 scripts/install.sh。" >&2
+    echo "版本必须为 latest 或正式标签（例如 v2.0.0）；开发源码请使用 scripts/install.sh。" >&2
     return 1
   fi
   archive="$work_dir/caddy-manager.tar.gz"
@@ -57,13 +57,25 @@ prepare_release() {
     echo "发布包目录结构无效。" >&2
     return 1
   fi
+  if ! tar -tvzf "$archive" | awk 'substr($0,1,1) !~ /^[-d]$/ {bad=1} END {exit bad ? 1 : 0}'; then
+    echo "发布包包含链接或特殊文件。" >&2
+    return 1
+  fi
   tar -xzf "$archive" -C "$work_dir"
-  for file in VERSION release.json flask_app.py scripts/install.sh scripts/install_metadata.py; do
+  for file in VERSION release.json scripts/install.sh scripts/install_metadata.py; do
     if [[ ! -f "$work_dir/caddy-manager/$file" ]]; then
       echo "发布包缺少文件：$file" >&2
       return 1
     fi
   done
+  if [[ -f "$work_dir/caddy-manager/go.mod" ]]; then
+    for file in bin/caddy-manager-linux-amd64 bin/caddy-manager-linux-arm64; do
+      [[ -x "$work_dir/caddy-manager/$file" ]] || { echo "发布包缺少二进制文件：$file" >&2; return 1; }
+    done
+  elif [[ ! -f "$work_dir/caddy-manager/flask_app.py" ]]; then
+    echo "发布包缺少程序文件。" >&2
+    return 1
+  fi
   version="$(cat "$work_dir/caddy-manager/VERSION")"
   if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || \
      [[ "$ref" != latest && "$ref" != "v$version" ]]; then

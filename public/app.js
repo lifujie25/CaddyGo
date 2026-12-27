@@ -1,147 +1,684 @@
-const state = { sites: [], editing: null };
-const $ = (id) => document.getElementById(id);
-const message = (text, error = false) => { $('message').textContent = text; $('message').className = `message${error ? ' error' : ''}`; };
-const escapeHtml = (value) => String(value).replace(/[&<>'"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
-
-async function request(url, options = {}) {
-  const response = await fetch(url, { headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }, ...options });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(data.error || `请求失败（${response.status}）`); error.status = response.status; throw error; }
+const state = { sites: [], listeners: [], jobs: [], providers: [], certificates: [], accessPolicies: [], accessEditing: null, realCertificates: false, realDDNS: false, certEditing: null, providerEditing: null, pendingProvider: null, editing: null, editorListener: null, redirectEditing: null, jobEditing: null, groupEditing: null, siteDDNSDomain: null, siteDDNSInitial: null, banPolicy: null, portCheckGroup: null, portCheckRunning: false, page:'overview', collapsed: new Set(), setupTokenRequired:false, mode:'' };
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+const providerLabels = {cloudflare:'Cloudflare',alidns:'阿里云',tencentcloud:'腾讯云 DNSPod'};
+const pageInfo = {
+  overview:['总览','查看网络服务的运行概况。'],
+  proxy:['反向代理','按监听端口管理域名和上游服务。'],
+  redirect:['重定向','管理域名到目标网址的 HTTP / HTTPS 跳转。'],
+  certs:['证书管理','独立申请、查看和管理 SSL/TLS 证书。'],
+  ddns:['动态 DNS','保持域名解析与当前公网 IP 同步。'],
+  providers:['DNS 服务商','统一查看证书验证与 DDNS 所用的 API 凭据。'],
+  access:['黑白名单','配置可复用的 IP 地址及网段访问控制。'],
+  settings:['系统设置','管理配置备份及内置代理引擎。'],
+};
+const icons = {
+  edit:'<svg viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4"/></svg>',
+  delete:'<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v7m4-7v7"/></svg>',
+  check:'<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-13-6L3 9m0-5v5h5m-4 4a8 8 0 0 0 13 6l4-4m0 5v-5h-5"/></svg>',
+};
+let toastTimer;
+function message(text,error=false){
+  const target=$('message');
+  target.textContent=text;target.className='message'+(error?' error':'');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>target.classList.add('hidden'),5000);
+}
+async function request(url,options={}){
+  const response=await fetch(url,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok){const error=new Error(data.error||`请求失败（${response.status}）`);error.status=response.status;throw error;}
   return data;
 }
-
-function showAuth(mode, error = '') {
-  $('auth-screen').classList.remove('hidden');
-  $('app').classList.add('hidden');
-  const setup = mode === 'setup';
-  $('auth-title').textContent = setup ? '首次设置管理员' : '登录 Caddy Manager';
-  $('auth-subtitle').textContent = setup ? '设置一个管理员账号和密码，之后用于进入面板。' : '请输入管理员账号和密码。';
-  $('confirm-row').classList.toggle('hidden', !setup);
-  $('auth-confirm').required = setup;
-  $('auth-password').autocomplete = setup ? 'new-password' : 'current-password';
-  $('auth-submit').textContent = setup ? '完成设置' : '登录';
-  $('auth-error').textContent = error;
+function setPage(page){
+  if(!pageInfo[page])page='overview';
+  state.page=page;
+  document.querySelectorAll('.page').forEach(node=>node.classList.toggle('hidden',node.id!==`page-${page}`));
+  document.querySelectorAll('[data-page]').forEach(node=>{
+    const active=node.dataset.page===page;node.classList.toggle('active',active);
+    if(active)node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');
+  });
+  $('page-title').textContent=pageInfo[page][0];
+  $('page-description').textContent=pageInfo[page][1];
+  window.scrollTo({top:0,behavior:'instant'});
 }
-
-function showApp() {
-  $('auth-screen').classList.add('hidden');
-  $('app').classList.remove('hidden');
+function showAuth(mode,error=''){
+  $('auth-screen').classList.remove('hidden');$('app').classList.add('hidden');
+  const setup=mode==='setup';
+  $('auth-title').textContent=setup?'创建管理员账号':'欢迎回来';
+  $('auth-subtitle').textContent=setup?'首次使用，请设置你的管理员账号和密码。':'登录你的网络控制台。';
+  $('confirm-row').classList.toggle('hidden',!setup);$('auth-confirm').required=setup;
+  $('setup-token-row').classList.toggle('hidden',!(setup&&state.setupTokenRequired));
+  $('setup-token').required=setup&&state.setupTokenRequired;
+  $('auth-password').autocomplete=setup?'new-password':'current-password';
+  $('auth-submit').replaceChildren(document.createTextNode(setup?'完成设置':'进入控制台'),Object.assign(document.createElement('span'),{textContent:'→'}));
+  $('auth-error').textContent=error;
 }
-
-async function authSubmit(event) {
+function showApp(){
+  $('auth-screen').classList.add('hidden');$('app').classList.remove('hidden');
+  setPage(location.hash.slice(1)||'overview');
+}
+async function authSubmit(event){
   event.preventDefault();
-  const setup = !$('confirm-row').classList.contains('hidden');
-  const body = { username: $('auth-username').value.trim(), password: $('auth-password').value };
-  if (setup) body.confirmPassword = $('auth-confirm').value;
-  try {
-    await request(setup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
-    $('auth-form').reset();
-    showApp();
-    await refresh();
-  } catch (error) { $('auth-error').textContent = error.message; }
+  const setup=!$('confirm-row').classList.contains('hidden');
+  const body={username:$('auth-username').value.trim(),password:$('auth-password').value};
+  if(setup){body.confirmPassword=$('auth-confirm').value;body.setupToken=$('setup-token').value;}
+  $('auth-submit').disabled=true;$('auth-error').textContent='';
+  try{
+    await request(setup?'/api/auth/setup':'/api/auth/login',{method:'POST',body:JSON.stringify(body)});
+    $('auth-form').reset();$('auth-password').type='password';showApp();await refresh();
+  }catch(error){$('auth-error').textContent=error.message;}
+  finally{$('auth-submit').disabled=false;}
 }
-
-async function boot() {
-  try {
-    const status = await request('/api/auth/status');
-    if (status.setupRequired) return showAuth('setup');
-    if (!status.authenticated) return showAuth('login');
-    showApp();
-    await refresh();
-  } catch (error) { showAuth('login', error.message); }
+async function boot(){
+  try{
+    const status=await request('/api/auth/status');
+    state.setupTokenRequired=status.setupTokenRequired;
+    if(status.setupRequired)return showAuth('setup');
+    if(!status.authenticated)return showAuth('login');
+    showApp();await refresh();
+  }catch(error){showAuth('login',error.message);}
 }
-
-function render() {
-  const container = $('sites');
-  container.innerHTML = '';
-  $('empty').classList.toggle('hidden', state.sites.length !== 0);
-  state.sites.forEach((site) => {
-    const certificate = site.certificate || { state: 'unknown', message: '等待检查' };
-    const certificateLabels = { active: '证书正常', pending: '等待证书就绪', error: '证书检查异常', disabled: '站点已停用', unknown: '待检查' };
-    const certificateText = certificate.state === 'active' && certificate.expiresAt
-      ? `${certificateLabels.active} · ${certificate.renewalSoon ? '临近到期，自动续期已启用' : '自动续期已启用'} · 到期 ${new Date(certificate.expiresAt).toLocaleDateString('zh-CN')}`
-      : `${certificateLabels[certificate.state] || certificateLabels.unknown}${certificate.message ? ` · ${certificate.message}` : ''}`;
-    const certificateClass = certificate.renewalSoon ? 'renewing' : certificate.state;
-    const retry = certificate.state === 'error' ? '<button class="button secondary retry"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.8-4L3 10m0-5v5h5M4 13a8 8 0 0 0 14.8 4L21 14m0 5v-5h-5"/></svg></span>重试</button>' : '';
-    const domain = escapeHtml(site.domain);
-    const note = escapeHtml(site.note || '');
-    const upstream = escapeHtml(`${site.upstreamProtocol}://${site.upstream}`);
-    const card = document.createElement('article');
-    card.className = 'site card';
-    card.innerHTML = `<div class="site-info"><div class="site-domain"><a class="site-url" target="_blank" rel="noreferrer" href="https://${domain}">${domain}</a><span class="tag ${site.enabled ? '' : 'off'}">${site.enabled ? '已启用' : '已停用'}</span></div>${note ? `<div class="site-note">${note}</div>` : ''}<div class="site-upstream">${upstream}</div><div class="certificate-status cert-${certificateClass}"><span class="cert-dot"></span>${escapeHtml(certificateText)}</div></div><div class="site-actions">${retry}<button class="button secondary edit"><span class="button-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4 16-.7 4.7L8 20l11-11a2.8 2.8 0 0 0-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/></svg></span>编辑</button><button class="icon-button delete" title="删除" aria-label="删除"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6m4-6v6M9 7V4h6v3m-9 0 1 13h10l1-13"/></svg></button></div>`;
-    card.querySelector('.edit').onclick = () => openEditor(site);
-    card.querySelector('.delete').onclick = () => removeSite(site);
-    card.querySelector('.retry')?.addEventListener('click', async () => { try { await request(`/api/sites/${site.id}/certificate`, { method: 'POST' }); message('已开始重新检查证书。'); await refresh(); } catch (error) { message(error.message, true); } });
-    container.appendChild(card);
+function scheme(site){return site.listenScheme||'https';}
+function port(site){return site.listenPort||(scheme(site)==='https'?443:80);}
+function routeURL(site){
+  const domain=site.domain.replace(/^\*\./,'');
+  const standard=scheme(site)==='https'?443:80;
+  return `${scheme(site)}://${domain}${port(site)!==standard?':'+port(site):''}`;
+}
+function isRedirect(site){return site.kind==='redirect';}
+function groups(query=''){
+  return state.listeners.map(item=>{
+    const matchesGroup=!query||[item.name,String(item.port),item.scheme].some(v=>String(v||'').toLowerCase().includes(query));
+    const sites=state.sites.filter(site=>port(site)===item.port&&(matchesGroup||[site.domain,site.upstream,site.redirectUrl,site.note].some(v=>String(v||'').toLowerCase().includes(query))));
+    return {...item,sites,matchesGroup};
+  }).filter(group=>group.matchesGroup||group.sites.length).sort((a,b)=>a.port-b.port);
+}
+function certStatus(site){
+  const c=site.certificate||{};
+  if(!site.enabled)return {label:'已停用',kind:'off',detail:'规则未启用'};
+  if(site.effectiveEnabled===false)return {label:'端口停用',kind:'off',detail:'上级监听端口未启用'};
+  if(scheme(site)==='http')return {label:'HTTP',kind:'neutral',detail:'普通 HTTP'};
+  if(state.mode==='preview'&&(c.message==='本地预览证书'||(!state.realCertificates&&c.state!=='active')))return {label:c.state==='active'?'本地证书':'预览证书',kind:'neutral',detail:c.message||'本地预览'};
+  if(state.mode==='skip')return {label:'预览',kind:'neutral',detail:'未进行证书验证'};
+  if(c.state==='active')return {label:c.renewalSoon?'即将续期':'正常',kind:c.renewalSoon?'warning':'',detail:c.expiresAt?`到期 ${new Date(c.expiresAt).toLocaleDateString('zh-CN')}`:'自动续期已启用'};
+  if(c.state==='error')return {label:'待重试',kind:'error',detail:c.message||'证书检查失败'};
+  return {label:'申请中',kind:'warning',detail:c.message||'等待证书'};
+}
+function tag(text,kind=''){return `<span class="tag ${kind}">${esc(text)}</span>`;}
+function iconButton(icon,label,handler,extra=''){
+  const node=document.createElement('button');node.className='icon-button '+extra;
+  node.title=label;node.setAttribute('aria-label',label);node.innerHTML=icons[icon];node.onclick=handler;return node;
+}
+function actionButton(text,handler,extra=''){
+  const node=document.createElement('button');node.className='button secondary small '+extra;node.textContent=text;node.onclick=handler;return node;
+}
+async function mutate(url,method,payload,success){
+  try{
+    await request(url,{method,...(payload===undefined?{}:{body:JSON.stringify(payload)})});
+    if(success)message(success);
+    await refresh();
+  }catch(error){message(error.message,true);}
+}
+function updateSiteEnabled(site,enabled){return mutate(`/api/sites/${encodeURIComponent(site.id)}`,'PUT',{...site,enabled},enabled?'规则已启用':'规则已停用');}
+function renderOverview(){
+  const ports=groups(),active=state.sites.filter(s=>s.effectiveEnabled??s.enabled),certs=active.filter(s=>scheme(s)==='https');
+  const managed=state.certificates.filter(c=>c.enabled);
+  const proxies=state.sites.filter(s=>!isRedirect(s));
+  $('metric-sites').textContent=proxies.length;$('metric-sites-caption').textContent=`${active.filter(s=>!isRedirect(s)).length} 条已启用`;
+  $('nav-proxy-count').textContent=proxies.length;
+  $('nav-redirect-count').textContent=state.sites.filter(isRedirect).length;
+  $('metric-ports').textContent=ports.length;
+  $('metric-certs').textContent=managed.length+certs.length;$('metric-certs-caption').textContent=`${managed.filter(c=>c.certificate?.state==='active').length+certs.filter(s=>s.certificate?.state==='active').length} 张有效证书`;
+  $('metric-ddns').textContent=state.jobs.length;$('metric-ddns-caption').textContent=`${state.jobs.filter(j=>j.enabled).length} 条已启用`;
+  $('nav-ddns-count').textContent=state.jobs.length;
+  const container=$('overview-ports');container.replaceChildren();
+  if(!ports.length){container.innerHTML='<div class="summary-empty">尚未配置监听端口</div>';return;}
+  ports.slice(0,6).forEach(group=>{
+    const button=document.createElement('button');button.className='summary-row';
+    button.innerHTML=`<span class="port-badge">${group.port}</span><span><strong>${group.scheme.toUpperCase()} · ${group.sites.length} 条规则</strong><small>${group.sites.filter(s=>s.effectiveEnabled??s.enabled).length} 条已启用</small></span><span class="quick-arrow">›</span>`;
+    button.onclick=()=>{navigate('proxy');$('site-search').value=String(group.port);renderSites();};container.append(button);
   });
 }
-
-async function refresh() {
-  try {
-    state.sites = await request('/api/sites');
-    render();
-    const status = await request('/api/status');
-    $('status').className = `status-pill ${status.reachable ? 'ok' : 'bad'}`;
-    $('status').innerHTML = `<span class="dot"></span>${status.message}`;
-  } catch (error) {
-    if (error.status === 401) return showAuth('login', '登录已过期，请重新登录。');
-    message(error.message, true);
-  }
+function renderSites(){
+  const query=$('site-search').value.trim().toLowerCase();
+  const visible=groups(query);
+  const container=$('sites');container.replaceChildren();$('expand-all').textContent=state.collapsed.size?'展开全部':'收起全部';
+  $('empty').classList.toggle('hidden',state.listeners.length!==0);
+  $('no-results').classList.toggle('hidden',!state.listeners.length||!!visible.length);
+  visible.forEach(group=>{
+    const all=groups().find(g=>g.port===group.port);
+    const box=document.createElement('section');box.className='listener glass';
+    const heading=document.createElement('div');heading.className='listener-head';
+    const active=all.sites.filter(s=>s.effectiveEnabled??s.enabled).length,collapsed=state.collapsed.has(group.port)&&!query;
+    const title=document.createElement('button');title.className='listener-title';title.setAttribute('aria-expanded',String(!collapsed));
+    const status=all.enabled?(all.listening?'监听中':all.sites.length?'等待启用':'等待子规则'):'已停用';
+    const groupTag=tag(status,all.listening?'':all.enabled?'neutral':'off');
+    const collapse=document.createElement('button');collapse.type='button';collapse.className='listener-chevron '+(collapsed?'closed':'');
+    collapse.setAttribute('aria-expanded',String(!collapsed));collapse.setAttribute('aria-label',collapsed?'展开监听端口':'收起监听端口');
+    collapse.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+    title.innerHTML=`<span class="port-badge">${group.port}</span><span class="listener-meta"><strong>${esc(all.name||group.scheme.toUpperCase()+' 监听')}</strong>${groupTag}${all.accessPolicyId?tag(accessPolicyName(all.accessPolicyId),'neutral'):''}<span class="listener-counts">${group.scheme.toUpperCase()} · ${all.sites.filter(s=>!isRedirect(s)).length} 反代 · ${all.sites.filter(isRedirect).length} 重定向 · ${active} 运行</span></span>`;
+    title.onclick=collapse.onclick=()=>{if(state.collapsed.has(group.port))state.collapsed.delete(group.port);else state.collapsed.add(group.port);renderSites();};
+    const actions=document.createElement('div');actions.className='listener-actions';
+    const toggle=document.createElement('button');toggle.className='switch listener-switch '+(all.enabled?'on':'');toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(all.enabled));toggle.setAttribute('aria-label',all.enabled?'停用监听端口':'启用监听端口');toggle.innerHTML='<span></span>';
+    toggle.onclick=()=>mutate(`/api/listeners/${group.port}`,'PUT',{enabled:!all.enabled},'监听端口状态已更新');
+    actions.append(actionButton('端口设置',()=>openGroup(all)),actionButton('＋ 子规则',()=>openEditor(null,all)),iconButton('delete','删除监听端口',()=>{if(confirm(`确定删除端口 ${all.port} 及其 ${all.sites.length} 条子规则？`))mutate(`/api/listeners/${all.port}`,'DELETE',undefined,'监听端口已删除');},'delete'));
+    const identity=document.createElement('div');identity.className='listener-identity';
+    const check=actionButton('公网检测',()=>openPortCheck(all),'port-check-button');
+    check.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9c4 5 4 13 0 18-4-5-4-13 0-18Z"/></svg><span>公网检测</span>`;
+    const checks=Object.values(all.portChecks||{}).sort((a,b)=>a.family.localeCompare(b.family));
+    if(checks.length&&all.listening){
+      const badges=checks.map(c=>portCheckLabel(c,true)).join('');
+      check.innerHTML=badges;
+      check.title='查看公网检测结果或重新检测';
+    }
+    const main=document.createElement('div');main.className='listener-main';main.append(collapse,toggle,title);
+    identity.append(main,check);heading.append(identity,actions);box.append(heading);
+    const contents=document.createElement('div');contents.className='listener-body'+(collapsed?' hidden':'');
+    const proxies=group.sites.filter(s=>!isRedirect(s));
+    if(!proxies.length){const empty=document.createElement('div');empty.className='listener-empty';empty.textContent='此端口还没有反代子规则，点击「＋ 子规则」添加。';contents.append(empty);box.append(contents);container.append(box);return;}
+    const table=document.createElement('div');table.className='route-table';
+    table.innerHTML='<div class="route-heading"><span>备注</span><span>访问地址</span><span></span><span>上游地址</span><span>状态</span><span></span></div>';
+    proxies.forEach(site=>{
+      const row=document.createElement('article');row.className='route-row';
+      const link=esc(routeURL(site));
+      const display=site.domain.startsWith('*.')?link.replace('://','://*.'):link;
+      const name=site.domain.startsWith('*.')?`<strong title="${display}">${display}</strong>`:`<a href="${link}" title="${link}" target="_blank" rel="noreferrer">${display}</a>`;
+      row.innerHTML=`<div class="route-note" title="${esc(site.note||'未备注')}">${esc(site.note||'—')}</div><div class="route-name">${name}</div><span class="route-arrow">→</span><div class="route-upstream" title="${esc(site.upstreamProtocol+'://'+site.upstream)}"><span class="protocol-label ${site.upstreamProtocol==='https'?'secure':''}">${esc(site.upstreamProtocol.toUpperCase())}</span><strong>${esc(site.upstream)}</strong></div><div class="route-state"><button type="button" class="switch ${site.enabled?'on':''}" role="switch" aria-checked="${site.enabled}" aria-label="${site.enabled?'停用':'启用'}规则"><span></span></button><span>${site.enabled?(site.effectiveEnabled===false?'端口停用':'启用'):'停用'}</span></div><div class="row-actions"></div>`;
+      if(site.accessPolicyId){const note=row.querySelector('.route-note');note.title+=' · 黑白名单：'+accessPolicyName(site.accessPolicyId);note.classList.add('restricted');}
+      row.querySelector('.switch').onclick=()=>updateSiteEnabled(site,!site.enabled);
+      row.querySelector('.row-actions').append(iconButton('edit','编辑规则',()=>openEditor(site)),iconButton('delete','删除规则',()=>removeSite(site),'delete'));
+      table.append(row);
+    });
+    contents.append(table);box.append(contents);container.append(box);
+  });
 }
-
-function openEditor(site = null) {
-  state.editing = site;
-  $('dialog-title').textContent = site ? '编辑站点' : '添加站点';
-  $('domain').value = site?.domain || '';
-  $('upstream').value = site?.upstream || '';
-  $('upstreamProtocol').value = site?.upstreamProtocol || 'http';
-  $('note').value = site?.note || '';
-  $('enabled').checked = site?.enabled ?? true;
-  $('editor-error').textContent = '';
-  $('editor').showModal();
-  $('domain').focus();
+function portCheckLabel(result,compact=false){
+  const checkedAt=new Date(result.checkedAt);
+  const expired=checkedAt.getFullYear()>1&&Date.now()-checkedAt.getTime()>15*60*1000;
+  const label=expired?'已过期':result.state==='reachable'?'可达':result.state==='unreachable'?'未连通':'未确认';
+  const kind=expired?'off':result.state==='reachable'?'':result.state==='unreachable'?'error':'warning';
+  return tag((compact?(result.family==='ipv6'?'IPv6 ':'IPv4 '):'')+label,kind);
 }
-
-async function save(event) {
+function renderPortCheck(result){
+  const box=$('port-check-result');
+  box.replaceChildren();
+  if(!result){box.innerHTML='<p class="muted">尚未检测，选择地址类型后开始。</p>';return;}
+  const when=result.checkedAt&&new Date(result.checkedAt).getFullYear()>1?new Date(result.checkedAt).toLocaleString('zh-CN'):'';
+  box.innerHTML=`<div class="probe-result-head">${portCheckLabel(result)}${when?`<small>${esc(when)}</small>`:''}</div><p>${esc(result.message)}</p>${result.address?`<code>${esc(result.address)}</code>`:''}${result.total?`<small>${result.reachable} 个成功 · ${result.failed} 个失败 · ${result.total-result.reachable-result.failed} 个未完成</small>`:''}`;
+}
+function openPortCheck(group){
+  if(state.portCheckRunning){message('已有公网检测正在进行，请稍候。');return;}
+  state.portCheckGroup=group;
+  $('port-check-title').textContent=`公网端口检测 · ${group.port}`;
+  $('port-check-family').value='ipv4';
+  $('port-check-error').textContent='';
+  const button=$('port-check-run');
+  button.disabled=state.portCheckRunning;
+  button.textContent=state.portCheckRunning?'检测中…':'开始检测';
+  renderPortCheck(group.portChecks?.ipv4);
+  $('port-check-local-note').classList.toggle('hidden',state.mode!=='preview');
+  $('port-check-editor').showModal();
+}
+$('port-check-family').onchange=()=>{
+  renderPortCheck(state.portCheckGroup?.portChecks?.[$('port-check-family').value]);
+};
+$('port-check-form').onsubmit=async event=>{
   event.preventDefault();
-  $('save').disabled = true;
-  $('editor-error').textContent = '';
-  const payload = { domain: $('domain').value, upstream: $('upstream').value, upstreamProtocol: $('upstreamProtocol').value, note: $('note').value, enabled: $('enabled').checked };
-  try {
-    const url = state.editing ? `/api/sites/${state.editing.id}` : '/api/sites';
-    const method = state.editing ? 'PUT' : 'POST';
-    await request(url, { method, body: JSON.stringify(payload) });
-    $('editor').close();
-    message('站点已保存并应用。');
+  if(state.portCheckRunning)return;
+  const group=state.portCheckGroup,family=$('port-check-family').value;
+  state.portCheckRunning=true;
+  $('port-check-run').disabled=true;$('port-check-family').disabled=true;
+  $('port-check-run').textContent='检测中…';$('port-check-error').textContent='';
+  $('port-check-result').innerHTML='<p class="muted">正在获取公网出口 IP 并等待外部节点连接…</p>';
+  try{
+    const result=await request(`/api/listeners/${group.port}/check`,{method:'POST',body:JSON.stringify({family})});
+    group.portChecks={...group.portChecks,[family]:result};
+    if(state.portCheckGroup===group)renderPortCheck(result);
     await refresh();
-  } catch (error) { $('editor-error').textContent = error.message; }
-  finally { $('save').disabled = false; }
+  }catch(error){$('port-check-error').textContent=error.message;renderPortCheck(group.portChecks?.[family]);}
+  finally{state.portCheckRunning=false;$('port-check-run').disabled=false;$('port-check-family').disabled=false;$('port-check-run').textContent='重新检测';}
+};
+document.querySelectorAll('.port-check-cancel').forEach(button=>button.onclick=()=>$('port-check-editor').close());
+function renderRedirects(){
+  const rules=state.sites.filter(isRedirect),query=$('redirect-search').value.trim().toLowerCase();
+  const visible=rules.filter(s=>[s.domain,s.redirectUrl,s.note,String(port(s)),String(s.redirectCode)].some(v=>String(v||'').toLowerCase().includes(query)));
+  const list=$('redirect-list');list.replaceChildren();
+  $('redirect-empty').classList.toggle('hidden',!!rules.length);
+  $('redirect-no-results').classList.toggle('hidden',!rules.length||!!visible.length);
+  visible.forEach(site=>{
+    const row=document.createElement('article');row.className='redirect-rule glass';
+    const cert=certStatus(site);
+    row.innerHTML=`<div class="redirect-source"><small>来源</small><strong>${esc(scheme(site).toUpperCase())} · ${port(site)}</strong><b>${esc(site.domain)}</b></div><span class="route-arrow">→</span><div class="redirect-target"><small>跳转至</small><strong>${esc(site.redirectUrl)}</strong><small>${site.preserveUri?'保留路径及参数':'固定目标网址'}${site.note?' · '+esc(site.note):''}</small></div><div class="redirect-status">${tag(site.redirectCode,'neutral')}${tag(cert.label,cert.kind)}</div><div class="route-state"><button type="button" class="switch ${site.enabled?'on':''}" role="switch" aria-checked="${site.enabled}" aria-label="${site.enabled?'停用':'启用'}重定向"><span></span></button><span>${site.enabled?(site.effectiveEnabled===false?'端口停用':'启用'):'停用'}</span></div><div class="row-actions"></div>`;
+    row.querySelector('.switch').onclick=()=>updateSiteEnabled(site,!site.enabled);
+    row.querySelector('.row-actions').append(iconButton('edit','编辑重定向',()=>openRedirect(site)),iconButton('delete','删除重定向',()=>removeSite(site),'delete'));
+    list.append(row);
+  });
 }
-
-async function removeSite(site) {
-  if (!window.confirm(`确定删除 ${site.domain} 吗？`)) return;
-  try { await request(`/api/sites/${site.id}`, { method: 'DELETE' }); message('站点已删除并应用。'); await refresh(); }
-  catch (error) { message(error.message, true); }
+function renderCertificates(){
+  const list=$('certificate-list');list.replaceChildren();
+  const certs=state.sites.filter(s=>scheme(s)==='https');
+  if(!certs.length){list.innerHTML='<div class="summary-empty">暂无 HTTPS 规则</div>';return;}
+  certs.forEach(site=>{
+    const c=certStatus(site);
+    const reuse=site.certificateReuse,source=reuse?reuseLabel(reuse.domain):(providerLabels[site.dnsProvider]||'自动 HTTP / TLS');
+    const row=document.createElement('div');row.className='list-row';
+    row.innerHTML=`<div class="list-row-main"><strong>${esc(site.domain)} <span class="muted">:${port(site)}</span></strong><small>${esc(source)} · ${esc(c.detail)}</small></div>${tag(c.label,c.kind)}<div class="list-row-actions"></div>`;
+    row.querySelector('.list-row-actions').append(actionButton('明细',()=>openCertificateDetails(site.domain,site.certificate||{},providerLabels[reuse?.provider||site.dnsProvider])));
+    if(site.enabled)row.querySelector('.list-row-actions').append(iconButton('check','重新检查证书',()=>mutate(`/api/sites/${encodeURIComponent(site.id)}/certificate`,'POST',undefined,'已安排证书检查')));
+    list.append(row);
+  });
 }
+function ddnsTypes(job){return job.type==='A+AAAA'?['A','AAAA']:[job.type];}
+function ddnsState(result){
+  return {active:['已同步',''],partial:['部分同步','warning'],error:['失败','error'],pending:['检查中','neutral'],disabled:['已停用','off'],unknown:['未执行','warning']}[result.state]||['等待检查','neutral'];
+}
+function renderJobs(){
+  const container=$('ddns-jobs');container.replaceChildren();$('ddns-empty').classList.toggle('hidden',!!state.jobs.length);
+  $('ddns-mode').classList.toggle('hidden',state.realDDNS);
+  state.jobs.forEach(job=>{
+    const row=document.createElement('article');row.className='list-row ddns-job';
+    const details=ddnsTypes(job).map(type=>{
+      const result=job.records?.[type]||job.status||{};
+      const [label,kind]=ddnsState(result);
+      return `<div class="ddns-record"><span class="ddns-family">${type==='A'?'A · IPv4':'AAAA · IPv6'}</span><code>${esc(result.ip||'尚未取得 IP')}</code>${tag(label,kind)}<small>${esc(result.message||'等待检查')}${result.checkedAt?' · '+esc(certificateDate(result.checkedAt)):''}</small></div>`;
+    }).join('');
+    row.innerHTML=`<div class="ddns-job-heading"><button type="button" class="switch ${job.enabled?'on':''}" role="switch" aria-checked="${job.enabled}" aria-label="${job.enabled?'停用':'启用'} DDNS"><span></span></button><div><strong>${esc(job.domain)}</strong><small>${esc(providerLabels[job.provider])}</small></div></div><div class="ddns-records">${details}</div><div class="list-row-actions"></div>`;
+    row.querySelector('.switch').onclick=()=>{
+      if(!job.enabled&&!ensureProvider(job.provider,null,'ddns'))return;
+      mutate(`/api/ddns/${encodeURIComponent(job.id)}`,'PUT',{provider:job.provider,zone:job.zone,domain:job.domain,type:job.type,enabled:!job.enabled},job.enabled?'DDNS 已停用':'DDNS 已启用');
+    };
+    const actions=row.querySelector('.list-row-actions');
+    if(job.enabled&&state.realDDNS)actions.append(iconButton('check','立即检查',()=>mutate(`/api/ddns/${encodeURIComponent(job.id)}/run`,'POST',undefined,'已安排 DDNS 检查')));
+    actions.append(iconButton('edit','编辑 DDNS',()=>openJob(job)),iconButton('delete','删除 DDNS',()=>{
+      if(confirm(`确定删除 ${job.domain} 的 DDNS 任务？`))mutate(`/api/ddns/${encodeURIComponent(job.id)}`,'DELETE',undefined,'DDNS 任务已删除');
+    },'delete'));container.append(row);
+  });
+}
+function renderProviders(){
+  const configs={cloudflare:['CF_API_TOKEN'],alidns:['ALIYUN_ACCESS_KEY_ID','ALIYUN_ACCESS_KEY_SECRET'],tencentcloud:['TENCENTCLOUD_SECRET_ID','TENCENTCLOUD_SECRET_KEY']};
+  const container=$('provider-list');container.replaceChildren();
+  state.providers.forEach(p=>{
+    const card=document.createElement('article');card.className='provider-card glass';
+    card.innerHTML=`<span class="metric-icon ${p.name==='cloudflare'?'blue':p.name==='alidns'?'violet':'cyan'}">⌁</span><h2>${esc(providerLabels[p.name]||p.name)}</h2><p class="muted">DNS-01 · A / AAAA</p>${(configs[p.name]||[]).map(v=>`<code>${v}</code>`).join('')}<div class="provider-actions">${tag(p.configured?'已填写':'未配置',p.configured?'':'off')}</div>`;
+    card.querySelector('.provider-actions').append(actionButton(p.configured?'更新凭据':'填写凭据',()=>openProvider(p.name)));
+    container.append(card);
+  });
+}
+async function refresh(){
+  try{
+    const [sites,status,providers,jobs,certificates,listeners,accessPolicies]=await Promise.all([request('/api/sites'),request('/api/status'),request('/api/providers'),request('/api/ddns'),request('/api/certificates'),request('/api/listeners'),request('/api/access-policies')]);
+    Object.assign(state,{sites,providers,jobs,certificates,listeners,accessPolicies,mode:status.mode,realCertificates:status.realCertificates,realDDNS:status.realDDNS});
+    $('status').textContent=status.message;$('status').className='engine-state '+(status.reachable?'ok':'');
+    $('header-status-text').textContent=status.mode==='preview'?(state.realCertificates?'本地监听 · ACME 已启用':'本地预览 · 引擎就绪'):status.mode==='skip'?'本地预览':status.reachable?'运行正常':'引擎异常';
+    document.querySelector('.header-status').classList.toggle('error',!status.reachable&&status.mode==='production');
+    $('settings-mode').textContent=status.message;
+    renderOverview();renderSites();renderRedirects();renderCertificates();renderManagedCertificates();renderJobs();renderProviders();renderAccessPolicies();
+  }catch(error){if(error.status===401)return showAuth('login','登录已过期，请重新登录。');message(error.message,true);}
+}
+function navigate(page){setPage(page);if(location.hash!==`#${page}`)location.hash=page;}
+function matchingCertificate(domain,editing=null){
+  domain=domain.trim().toLowerCase();
+  const dot=domain.indexOf('.');
+  const wildcard=dot>0&&!domain.startsWith('*.')?'*'+domain.slice(dot):'';
+  return state.certificates.find(c=>c.enabled&&c.domain===domain)
+    ||state.certificates.find(c=>c.enabled&&c.domain===wildcard)
+    ||state.sites.find(s=>s.id!==editing?.id&&s.effectiveEnabled&&scheme(s)==='https'&&s.domain===wildcard);
+}
+function reuseLabel(domain){return domain.startsWith('*.')?'复用泛域名证书 '+domain:'复用独立证书 '+domain;}
+function syncScheme(){
+  const https=state.editorListener?.scheme==='https';
+  const reuse=https&&matchingCertificate($('domain').value,state.editing);
+  $('dns-row').classList.toggle('hidden',!https||!!reuse);$('https-hint').classList.toggle('hidden',!https);
+  $('https-hint').textContent=reuse?reuseLabel(reuse.domain)+'。证书签发后自动使用及续期。':'开启 HTTPS 即自动申请、续期及 HTTP 重定向。泛域名证书请选择 DNS 验证方式。';
+}
+function jobsForDomain(domain){return state.jobs.filter(j=>j.domain===domain.trim().toLowerCase());}
+function syncSiteDDNS(){
+  const domain=$('domain').value.trim().toLowerCase(),valid=domain.includes('.')&&!domain.startsWith('*.');
+  const jobs=jobsForDomain(domain),ipv4=$('site-ddns-ipv4'),ipv6=$('site-ddns-ipv6');
+  if(state.siteDDNSDomain!==domain){
+    state.siteDDNSDomain=domain;
+    state.siteDDNSInitial={ipv4:jobs.some(j=>j.enabled&&ddnsTypes(j).includes('A')),ipv6:jobs.some(j=>j.enabled&&ddnsTypes(j).includes('AAAA'))};
+    ipv4.checked=state.siteDDNSInitial.ipv4;ipv6.checked=state.siteDDNSInitial.ipv6;
+    $('site-ddns-provider').value=$('dnsProvider').value||state.providers.find(p=>p.configured)?.name||'cloudflare';
+  }
+  ipv4.disabled=ipv6.disabled=!valid;
+  const enabled=ipv4.checked||ipv6.checked;
+  $('site-ddns-config').classList.toggle('hidden',!valid||!enabled||!!jobs.length);
+  const hint=$('site-ddns-hint');
+  hint.classList.toggle('hidden',!valid||(!jobs.length&&!enabled));
+  hint.textContent=jobs.length?`与动态 DNS 页面共用 ${jobs.map(j=>providerLabels[j.provider]+' '+j.type).join('、')} 任务，分别控制两种记录的更新。`:'保存后为所选记录创建 DDNS 任务。';
+}
+$('site-ddns-ipv4').onchange=$('site-ddns-ipv6').onchange=syncSiteDDNS;
+function openEditor(site=null,group=null){
+  if(!site&&!group){message('请先选择监听端口',true);return;}
+  state.editing=site;
+  state.editorListener={scheme:site?scheme(site):group.scheme,port:site?port(site):group.port};
+  $('dialog-title').textContent=`${site?'编辑':'添加'}子规则（${state.editorListener.port}端口）`;
+  $('domain').value=site?.domain||'';$('upstream').value=site?.upstream||'';
+  $('upstreamProtocol').value=site?.upstreamProtocol||'http';
+  fillAccessSelect('site-access',site?.accessPolicyId);
+  $('note').value=site?.note||'';$('dnsProvider').value=site?.dnsProvider||'';
+  $('enabled').checked=site?.enabled??true;$('editor-error').textContent='';
+  state.siteDDNSDomain=null;syncScheme();syncSiteDDNS();$('editor').showModal();$('note').focus();
+}
+async function save(event){
+  event.preventDefault();$('save').disabled=true;$('editor-error').textContent='';
+  const payload={listenScheme:state.editorListener.scheme,listenPort:state.editorListener.port,domain:$('domain').value,upstream:$('upstream').value,upstreamProtocol:$('upstreamProtocol').value,note:$('note').value,accessPolicyId:$('site-access').value,dnsProvider:$('dnsProvider').value,enabled:$('enabled').checked};
+  if(payload.enabled&&payload.listenScheme==='https'&&payload.dnsProvider&&!matchingCertificate(payload.domain,state.editing)&&!ensureProvider(payload.dnsProvider,'editor','proxy')){$('save').disabled=false;return;}
+  const ipv4=$('site-ddns-ipv4').checked,ipv6=$('site-ddns-ipv6').checked,initial=state.siteDDNSInitial;
+  if(!$('site-ddns-ipv4').disabled&&initial&&(ipv4!==initial.ipv4||ipv6!==initial.ipv6)){
+    const jobs=jobsForDomain(payload.domain),provider=$('site-ddns-provider').value;
+    const added=[];if(ipv4&&!initial.ipv4)added.push('A');if(ipv6&&!initial.ipv6)added.push('AAAA');
+    const providers=new Set(added.map(type=>(jobs.find(j=>ddnsTypes(j).includes(type))||jobs[0])?.provider||provider));
+    for(const name of providers){
+      if(!ensureProvider(name,'editor','proxy')){$('save').disabled=false;return;}
+    }
+    payload.ddns={ipv4,ipv6,provider};
+  }
+  try{
+    const editing=state.editing;
+    await request(editing?`/api/sites/${encodeURIComponent(editing.id)}`:'/api/sites',{method:editing?'PUT':'POST',body:JSON.stringify(payload)});
+    state.collapsed.delete(payload.listenPort);
+    $('editor').close();navigate('proxy');$('site-search').value='';message('反代规则已保存并应用');await refresh();
+  }catch(error){$('editor-error').textContent=error.message;}finally{$('save').disabled=false;}
+}
+function removeSite(site){
+  if(confirm(`确定删除 ${site.domain}:${port(site)}？`))mutate(`/api/sites/${encodeURIComponent(site.id)}`,'DELETE',undefined,isRedirect(site)?'重定向已删除':'反代规则已删除');
+}
+function syncRedirectListener(){
+  const group=state.listeners.find(g=>String(g.port)===$('redirect-listener').value);
+  if(group){$('redirect-port').value=group.port;$('redirect-scheme').value=group.scheme;}
+  $('redirect-port').disabled=!!group;$('redirect-scheme').disabled=!!group;
+  const https=$('redirect-scheme').value==='https',reuse=https&&matchingCertificate($('redirect-domain').value,state.redirectEditing);
+  $('redirect-dns-row').classList.toggle('hidden',!https||!!reuse);
+  $('redirect-certificate-hint').classList.toggle('hidden',!reuse);
+  $('redirect-certificate-hint').textContent=reuse?reuseLabel(reuse.domain)+'。证书签发后自动使用及续期。':'';
+}
+function openRedirect(site=null){
+  state.redirectEditing=site;
+  $('redirect-title').textContent=site?'编辑重定向':'添加重定向';
+  const select=$('redirect-listener');
+  select.replaceChildren(...state.listeners.map(g=>new Option(`${g.scheme.toUpperCase()} · ${g.port}${g.name?' · '+g.name:''}`,String(g.port))),new Option('新建监听端口','new'));
+  const group=site?state.listeners.find(g=>g.port===port(site)):state.listeners[0];
+  select.value=group?String(group.port):'new';
+  $('redirect-scheme').value=site?scheme(site):'https';$('redirect-port').value=site?port(site):443;
+  $('redirect-domain').value=site?.domain||'';$('redirect-url').value=site?.redirectUrl||'';
+  $('redirect-code').value=String(site?.redirectCode||302);$('redirect-preserve').checked=site?.preserveUri??!site;
+  $('redirect-dns').value=site?.dnsProvider||'';$('redirect-note').value=site?.note||'';
+  fillAccessSelect('redirect-access',site?.accessPolicyId);
+  $('redirect-enabled').checked=site?.enabled??true;$('redirect-error').textContent='';
+  syncRedirectListener();$('redirect-editor').showModal();$('redirect-domain').focus();
+}
+$('redirect-listener').onchange=syncRedirectListener;
+$('redirect-domain').oninput=syncRedirectListener;
+$('redirect-scheme').onchange=()=>{
+  const p=Number($('redirect-port').value);
+  if(p===80||p===443)$('redirect-port').value=$('redirect-scheme').value==='https'?443:80;
+  syncRedirectListener();
+};
+$('redirect-form').onsubmit=async event=>{
+  event.preventDefault();$('redirect-save').disabled=true;$('redirect-error').textContent='';
+  const payload={kind:'redirect',domain:$('redirect-domain').value,listenScheme:$('redirect-scheme').value,listenPort:Number($('redirect-port').value),redirectUrl:$('redirect-url').value,redirectCode:Number($('redirect-code').value),preserveUri:$('redirect-preserve').checked,dnsProvider:$('redirect-scheme').value==='https'?$('redirect-dns').value:'',note:$('redirect-note').value,accessPolicyId:$('redirect-access').value,enabled:$('redirect-enabled').checked};
+  if(payload.enabled&&payload.listenScheme==='https'&&payload.dnsProvider&&!matchingCertificate(payload.domain,state.redirectEditing)&&!ensureProvider(payload.dnsProvider,'redirect-editor','redirect')){$('redirect-save').disabled=false;return;}
+  try{
+    const editing=state.redirectEditing;
+    await request(editing?`/api/sites/${encodeURIComponent(editing.id)}`:'/api/sites',{method:editing?'PUT':'POST',body:JSON.stringify(payload)});
+    $('redirect-editor').close();navigate('redirect');$('redirect-search').value='';message('重定向已保存并应用');await refresh();
+  }catch(error){$('redirect-error').textContent=error.message;}finally{$('redirect-save').disabled=false;}
+};
+$('redirect-add').onclick=$('redirect-empty-add').onclick=()=>openRedirect();
+$('redirect-search').oninput=renderRedirects;
+document.querySelectorAll('.redirect-cancel').forEach(button=>button.onclick=()=>$('redirect-editor').close());
+function openGroup(group=null){
+  state.groupEditing=group;
+  $('group-title').textContent=group?'编辑监听端口':'添加监听端口';
+  $('group-description').textContent=group?`此端口下的 ${group.sites.length} 条子规则将同步调整。`:'先选择监听端口和协议，保存后即可添加多个域名子规则。';
+  $('group-port').value=group?.port??(state.listeners.some(g=>g.port===443)?(state.listeners.some(g=>g.port===8899)?'':8899):443);
+  $('group-scheme').value=group?.scheme||'https';$('group-name').value=group?.name||'';$('group-enabled').checked=group?.enabled??true;
+  fillAccessSelect('group-access',group?.accessPolicyId);
+  $('group-error').textContent='';$('group-save').textContent=group?'保存设置':'添加监听端口';$('group-editor').showModal();
+}
+$('group-form').onsubmit=async event=>{
+  event.preventDefault();$('group-save').disabled=true;$('group-error').textContent='';
+  try{
+    const group=state.groupEditing,newPort=Number($('group-port').value);
+    const payload={port:newPort,scheme:$('group-scheme').value,name:$('group-name').value,accessPolicyId:$('group-access').value,enabled:$('group-enabled').checked};
+    await request(group?`/api/listeners/${group.port}`:'/api/listeners',{method:group?'PUT':'POST',body:JSON.stringify(payload)});
+    $('group-editor').close();navigate('proxy');state.collapsed.delete(newPort);$('site-search').value='';message(group?'监听端口已更新':'监听端口已添加，可以继续添加子规则');await refresh();
+  }catch(error){$('group-error').textContent=error.message;}finally{$('group-save').disabled=false;}
+};
+function openJob(job=null){
+  state.jobEditing=job;$('ddns-title').textContent=job?'编辑 DDNS':'添加 DDNS';
+  $('job-provider').value=job?.provider||'cloudflare';$('job-zone').value=job?.zone||'';$('job-domain').value=job?.domain||'';$('job-advanced').open=false;state.jobZoneEdited=false;
+  const types=job?ddnsTypes(job):['A'];$('job-ipv4').checked=types.includes('A');$('job-ipv6').checked=types.includes('AAAA');$('job-enabled').checked=job?.enabled??true;$('ddns-error').textContent='';$('ddns-editor').showModal();
+}
+$('ddns-form').onsubmit=async event=>{
+  event.preventDefault();$('ddns-error').textContent='';
+  const types=[];if($('job-ipv4').checked)types.push('A');if($('job-ipv6').checked)types.push('AAAA');
+  if(!types.length){$('ddns-error').textContent='请至少选择 IPv4 或 IPv6';return;}
+  $('ddns-save').disabled=true;
+  const payload={provider:$('job-provider').value,zone:$('job-zone').value,domain:$('job-domain').value,type:types.join('+'),enabled:$('job-enabled').checked};
+  if(payload.enabled&&!ensureProvider(payload.provider,'ddns-editor','ddns')){$('ddns-save').disabled=false;return;}
+  try{
+    const job=state.jobEditing;
+    await request(job?`/api/ddns/${encodeURIComponent(job.id)}`:'/api/ddns',{method:job?'PUT':'POST',body:JSON.stringify(payload)});
+    $('ddns-editor').close();navigate('ddns');message('DDNS 任务已保存');await refresh();
+  }catch(error){$('ddns-error').textContent=error.message;}finally{$('ddns-save').disabled=false;}
+};
+document.querySelectorAll('[data-page],[data-jump]').forEach(button=>button.onclick=()=>navigate(button.dataset.page||button.dataset.jump));
+window.addEventListener('hashchange',()=>{if(!$('app').classList.contains('hidden'))setPage(location.hash.slice(1));});
+$('add').onclick=$('empty-add').onclick=$('quick-add').onclick=()=>openGroup();
+$('quick-ddns').onclick=$('ddns-add').onclick=()=>openJob();
+$('site-search').oninput=renderSites;
+$('expand-all').onclick=()=>{const all=groups();if(state.collapsed.size){state.collapsed.clear();$('expand-all').textContent='收起全部';}else{all.forEach(g=>state.collapsed.add(g.port));$('expand-all').textContent='展开全部';}renderSites();};
+$('group-scheme').onchange=()=>{const p=Number($('group-port').value);if(p===80||p===443)$('group-port').value=$('group-scheme').value==='https'?443:80;};
+$('domain').oninput=()=>{syncScheme();syncSiteDDNS();};
+$('site-form').addEventListener('submit',save);
+document.querySelectorAll('.cancel-edit').forEach(button=>button.onclick=()=>$('editor').close());
+document.querySelectorAll('.group-cancel').forEach(button=>button.onclick=()=>$('group-editor').close());
+$('ddns-close').onclick=$('ddns-cancel').onclick=()=>$('ddns-editor').close();
+$('auth-form').addEventListener('submit',authSubmit);
+$('job-zone').oninput=()=>{state.jobZoneEdited=true;};$('job-domain').oninput=()=>{if(!state.jobZoneEdited)$('job-zone').value='';};
+$('password-toggle').onclick=()=>{const input=$('auth-password');input.type=input.type==='password'?'text':'password';$('password-toggle').setAttribute('aria-label',input.type==='text'?'隐藏密码':'显示密码');};
+$('logout').onclick=$('settings-logout').onclick=async()=>{try{await request('/api/auth/logout',{method:'POST'});showAuth('login');}catch(error){message(error.message,true);}};
+$('backup').onclick=()=>{window.location.href='/api/backup';};
+$('restore').onchange=async event=>{
+  const file=event.target.files[0];if(!file)return;
+  try{await request('/api/restore',{method:'POST',body:await file.text()});message('配置已恢复并应用');await refresh();}
+  catch(error){message(error.message,true);}event.target.value='';
+};
 
-$('add').onclick = () => openEditor();
-$('empty-add').onclick = () => openEditor();
-$('site-form').addEventListener('submit', save);
-document.querySelectorAll('.cancel-edit').forEach((button) => button.addEventListener('click', () => $('editor').close()));
-$('auth-form').addEventListener('submit', authSubmit);
-$('logout').onclick = async () => { await request('/api/auth/logout', { method: 'POST' }); showAuth('login'); };
-$('backup').onclick = () => { window.location.href = '/api/backup'; };
-$('restore').onchange = async (event) => {
-  const file = event.target.files[0]; if (!file) return;
-  try { await request('/api/restore', { method: 'POST', body: await file.text() }); message('配置已恢复并应用。'); await refresh(); }
-  catch (error) { message(error.message, true); }
-  event.target.value = '';
+function accessPolicyName(id){return state.accessPolicies.find(p=>p.id===id)?.name||'名单';}
+function policyType(p){return p.automation?'自动封禁':p.mode==='allow'?'白名单':'黑名单';}
+function fillAccessSelect(id,current=''){
+  const select=$(id);
+  select.replaceChildren(new Option('不额外限制',''),...state.accessPolicies.map(p=>new Option(`${policyType(p)} · ${p.name}`,p.id)));
+  select.value=current||'';
+}
+function formatBanDuration(seconds){
+  return seconds%3600===0?`${seconds/3600} 小时`:seconds%60===0?`${seconds/60} 分钟`:`${seconds} 秒`;
+}
+function renderAccessPolicies(){
+  const list=$('access-list');list.replaceChildren();
+  $('access-empty').classList.toggle('hidden',!!state.accessPolicies.length);
+  list.classList.toggle('hidden',!state.accessPolicies.length);
+  state.accessPolicies.forEach(policy=>{
+    const count=state.listeners.filter(g=>g.accessPolicyId===policy.id).length+state.sites.filter(s=>s.accessPolicyId===policy.id).length;
+    const row=document.createElement('article');row.className='list-row access-policy-row';
+    const a=policy.automation;
+    const filters=a?[a.methods?.join('/'),a.pathPrefixes?.join('、'),a.statusCodes?.join('/'),a.userAgents?.join('、')].filter(Boolean).join(' · '):'';
+    const description=a?`${a.windowSeconds} 秒内达到 ${a.threshold} 次 · 封禁 ${formatBanDuration(a.banSeconds)}${filters?' · '+filters:''}`:policy.networks.slice(0,4).join(' · ')+(policy.networks.length>4?' …':'');
+    row.innerHTML=`<div class="list-row-main"><strong>${esc(policy.name)} ${tag(policyType(policy),policy.mode==='allow'?'':'error')}</strong><small>${esc(description)}</small></div>${tag(a?`${policy.activeBans||0} 个封禁 · ${count} 处引用`:`${policy.networks.length} 个地址 · ${count} 处引用`,'neutral')}<div class="list-row-actions"></div>`;
+    const actions=row.querySelector('.list-row-actions');
+    if(a)actions.append(actionButton('封禁明细',()=>openAutoBans(policy)));
+    actions.append(iconButton('edit','编辑名单',()=>openAccessPolicy(policy)),iconButton('delete','删除名单',()=>{if(confirm(`确定删除「${policy.name}」？`))mutate(`/api/access-policies/${encodeURIComponent(policy.id)}`,'DELETE',undefined,'名单已删除');},'delete'));
+    list.append(row);
+  });
+}
+function syncAccessMode(){
+  const auto=$('access-mode').value==='auto';
+  $('access-auto-fields').classList.toggle('hidden',!auto);
+  ['access-window','access-threshold','access-ban-duration','access-ban-unit'].forEach(id=>{$(id).required=auto;$(id).disabled=!auto;});
+  $('access-networks').required=!auto;
+  $('access-networks-label').textContent=auto?'额外固定黑名单（可选）':'IP 地址或网段';
+}
+function syncBanDuration(){ $('access-ban-duration').max=String(604800/Number($('access-ban-unit').value)); }
+$('access-ban-unit').onchange=syncBanDuration;
+function openAccessPolicy(policy=null,mode='deny'){
+  state.accessEditing=policy;
+  $('access-title').textContent=policy?'编辑黑白名单':'添加黑白名单';
+  $('access-name').value=policy?.name||'';$('access-mode').value=policy?.automation?'auto':policy?.mode||mode;
+  $('access-networks').value=policy?.networks.join('\n')||'';
+  const a=policy?.automation;
+  $('access-window').value=a?.windowSeconds??60;$('access-threshold').value=a?.threshold??100;const seconds=a?.banSeconds??600,unit=seconds%3600===0?3600:seconds%60===0?60:1;
+  $('access-ban-unit').value=String(unit);$('access-ban-duration').value=seconds/unit;syncBanDuration();
+  $('access-methods').value=a?.methods?.join(', ')||'';$('access-paths').value=a?.pathPrefixes?.join('\n')||'';
+  $('access-statuses').value=a?.statusCodes?.join(', ')||'';$('access-agents').value=a?.userAgents?.join('\n')||'';
+  $('access-filters').open=!!(a?.methods?.length||a?.pathPrefixes?.length||a?.statusCodes?.length||a?.userAgents?.length);
+  $('access-error').textContent='';syncAccessMode();$('access-editor').showModal();
+}
+$('access-mode').onchange=syncAccessMode;
+$('access-add').onclick=()=>openAccessPolicy();
+$('access-auto-add').onclick=()=>openAccessPolicy(null,'auto');
+document.querySelectorAll('.access-cancel').forEach(b=>b.onclick=()=>$('access-editor').close());
+$('access-form').onsubmit=async event=>{
+  event.preventDefault();$('access-save').disabled=true;$('access-error').textContent='';
+  const policy=state.accessEditing,auto=$('access-mode').value==='auto';
+  const payload={name:$('access-name').value,mode:auto?'deny':$('access-mode').value,networks:$('access-networks').value.split(/[\s,，]+/).filter(Boolean)};
+  if(auto)payload.automation={windowSeconds:Number($('access-window').value),threshold:Number($('access-threshold').value),banSeconds:Number($('access-ban-duration').value)*Number($('access-ban-unit').value),methods:$('access-methods').value.split(/[\s,，]+/).filter(Boolean),pathPrefixes:$('access-paths').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean),statusCodes:$('access-statuses').value.split(/[\s,，]+/).filter(Boolean).map(Number),userAgents:$('access-agents').value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean)};
+  try{
+    await request(policy?`/api/access-policies/${encodeURIComponent(policy.id)}`:'/api/access-policies',{method:policy?'PUT':'POST',body:JSON.stringify(payload)});
+    $('access-editor').close();message('名单已保存并应用');await refresh();
+  }catch(error){$('access-error').textContent=error.message;}finally{$('access-save').disabled=false;}
+};
+async function refreshAutoBans(){
+  const policy=state.banPolicy;if(!policy)return;
+  const list=$('access-bans-list');
+  try{
+    const bans=await request(`/api/access-policies/${encodeURIComponent(policy.id)}/bans`);
+    list.replaceChildren();
+    if(!bans.length){list.innerHTML='<p class="summary-empty">当前没有封禁的 IP</p>';return;}
+    bans.forEach(b=>{
+      const row=document.createElement('div');row.className='list-row';
+      row.innerHTML=`<div class="list-row-main"><strong>${esc(b.ip)}</strong><small>解封时间 ${esc(certificateDate(b.until))}</small></div>`;
+      row.append(actionButton('解封',async()=>{try{await request(`/api/access-policies/${encodeURIComponent(policy.id)}/bans/${encodeURIComponent(b.ip)}`,{method:'DELETE'});await refreshAutoBans();await refresh();}catch(error){message(error.message,true);}}));
+      list.append(row);
+    });
+  }catch(error){list.textContent=error.message;}
+}
+function openAutoBans(policy){state.banPolicy=policy;$('access-bans-title').textContent=policy.name;$('access-bans').showModal();refreshAutoBans();}
+$('access-bans-refresh').onclick=refreshAutoBans;
+document.querySelectorAll('.ban-close').forEach(b=>b.onclick=()=>$('access-bans').close());
+function certificateDate(value){
+  if(!value)return '—';
+  return new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value));
+}
+function managedStatus(entry){
+  const c=entry.certificate||{};
+  if(!entry.enabled)return {label:'已停用',kind:'off'};
+  if(c.state==='active')return {label:!state.realCertificates&&state.mode==='preview'?'本地预览证书':c.renewalSoon?'临近到期':'已签发',kind:c.renewalSoon?'warning':''};
+  if(c.state==='error')return {label:'异常',kind:'error'};
+  return {label:state.mode==='skip'?'等待申请':'申请中',kind:'warning'};
+}
+function renderManagedCertificates(){
+  const list=$('managed-certificates');list.replaceChildren();
+  if(!state.certificates.length){
+    const empty=document.createElement('div');empty.className='empty glass';
+    empty.innerHTML='<div class="empty-icon">♧</div><h2>申请你的第一张独立证书</h2><p>可直接申请泛域名证书，无需先添加反代规则。</p><button class="button primary">＋ 申请证书</button>';
+    empty.querySelector('button').onclick=()=>openCertificate();list.append(empty);return;
+  }
+  state.certificates.forEach(entry=>{
+    const c=entry.certificate||{},status=managedStatus(entry);
+    const card=document.createElement('article');card.className='managed-cert glass';
+    card.innerHTML=`<div class="managed-cert-header"><div class="cert-identity"><span class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>${esc(entry.domain)}</strong><small>${entry.domain.startsWith('*.')?'泛域名证书':'单域名证书'} · DNS-01</small></div></div><div class="cert-identity-actions">${tag(status.label,status.kind)}<button class="switch ${entry.enabled?'on':''}" role="switch" aria-checked="${entry.enabled}" aria-label="${entry.enabled?'停用':'启用'}自动续期"><span></span></button></div></div>
+      <div class="cert-facts"><div><small>生效时间</small><strong>${esc(certificateDate(c.startsAt))}</strong></div><div><small>到期时间</small><strong>${esc(certificateDate(c.expiresAt))}</strong></div><div><small>剩余期限</small><strong>${c.expiresAt?esc(c.daysRemaining)+' 天':'—'}</strong></div><div><small>签发机构 / DNS</small><strong>${esc(c.issuer||(!state.realCertificates&&state.mode==='preview'?'本地 CA':entry.issuer==='zerossl'?'ZeroSSL':'Let’s Encrypt'))}</strong><small>${esc(providerLabels[entry.provider])}</small></div></div>
+      <div class="managed-cert-footer"><span class="muted">${esc(c.message||'等待签发')}</span><div class="cert-row-actions"></div></div>`;
+    const actions=card.querySelector('.cert-row-actions');
+    card.querySelector('.switch').onclick=()=>{if(!entry.enabled&&!ensureProvider(entry.provider,null,'certs'))return;mutate(`/api/certificates/${encodeURIComponent(entry.id)}`,'PUT',{domain:entry.domain,provider:entry.provider,issuer:entry.issuer,email:entry.email||'',enabled:!entry.enabled},'证书自动管理已更新');};
+    if(entry.enabled)actions.append(actionButton(c.state==='active'?'检查状态':'重试申请',()=>mutate(`/api/certificates/${encodeURIComponent(entry.id)}/retry`,'POST',undefined,'已提交证书检查')));
+    actions.append(actionButton('明细',()=>openCertificateDetails(entry.domain,c,providerLabels[entry.provider])));
+    if(entry.downloadable)actions.append(actionButton('下载证书',()=>{if(confirm('下载文件包含证书私钥，请妥善保存。是否继续？'))window.location.href=`/api/certificates/${encodeURIComponent(entry.id)}/download`;}));
+    actions.append(iconButton('edit','编辑证书',()=>openCertificate(entry)),iconButton('delete','删除证书任务',()=>{if(confirm(`删除 ${entry.domain} 的自动证书任务？`))mutate(`/api/certificates/${encodeURIComponent(entry.id)}`,'DELETE',undefined,'证书任务已删除');},'delete'));
+    list.append(card);
+  });
+}
+function openCertificateDetails(domain,c,provider){
+  $('detail-domain').textContent=domain;
+  const fields=$('detail-fields');fields.replaceChildren();
+  const values=[['域名',(c.names||[domain]).join('，')],['颁发机构',c.issuer||'尚未签发'],['生效时间',certificateDate(c.startsAt)],['到期时间',certificateDate(c.expiresAt)],['剩余期限',c.expiresAt?`${c.daysRemaining} 天`:'—'],['DNS 服务商',provider||'自动验证'],['序列号',c.serial||'—']];
+  for(const [label,value] of values){const row=document.createElement('div'),a=document.createElement('span'),b=document.createElement('strong');a.textContent=label;b.textContent=value;row.append(a,b);fields.append(row);}
+  $('cert-details').showModal();
+}
+$('detail-close').onclick=$('detail-dismiss').onclick=()=>$('cert-details').close();
+function openCertificate(entry=null){
+  state.certEditing=entry;$('cert-title').textContent=entry?'编辑证书':'申请 SSL / TLS 证书';
+  $('cert-domain').value=entry?.domain||'';$('cert-provider').value=entry?.provider||'cloudflare';
+  $('cert-issuer').value=entry?.issuer||'letsencrypt';$('cert-email').value=entry?.email||'';syncCertIssuer();
+  $('cert-enabled').checked=entry?.enabled??true;$('cert-include-root').checked=false;
+  $('cert-root-row').classList.toggle('hidden',!!entry);
+  $('cert-error').textContent='';$('cert-save').textContent=entry?'保存设置':'申请证书';
+  $('cert-editor').showModal();syncCertRoot();
+}
+function syncCertRoot(){
+  const wildcard=$('cert-domain').value.trim().startsWith('*.');
+  $('cert-root-row').classList.toggle('hidden',!!state.certEditing||!wildcard);
+  if(!wildcard)$('cert-include-root').checked=false;
+}
+function syncCertIssuer(){
+  const zero=$('cert-issuer').value==='zerossl';
+  $('cert-email-row').classList.toggle('hidden',!zero);
+  $('cert-email').required=zero;
+}
+$('cert-issuer').onchange=syncCertIssuer;
+$('cert-add').onclick=()=>openCertificate();
+$('cert-domain').oninput=syncCertRoot;
+document.querySelectorAll('.cert-cancel').forEach(b=>b.onclick=()=>$('cert-editor').close());
+$('cert-form').onsubmit=async event=>{
+  event.preventDefault();
+  const payload={domain:$('cert-domain').value,provider:$('cert-provider').value,issuer:$('cert-issuer').value,email:$('cert-issuer').value==='zerossl'?$('cert-email').value:'',enabled:$('cert-enabled').checked,includeRoot:$('cert-include-root').checked};
+  if(payload.enabled&&!ensureProvider(payload.provider,'cert-editor','certs'))return;
+  $('cert-save').disabled=true;$('cert-error').textContent='';
+  try{
+    const editing=state.certEditing;
+    await request(editing?`/api/certificates/${encodeURIComponent(editing.id)}`:'/api/certificates',{method:editing?'PUT':'POST',body:JSON.stringify(payload)});
+    $('cert-editor').close();navigate('certs');message(!state.realCertificates&&state.mode==='preview'?'已安排本地预览证书签发':'证书申请已提交，正在后台验证');await refresh();
+  }catch(error){$('cert-error').textContent=error.message;}finally{$('cert-save').disabled=false;}
+};
+function ensureProvider(name,dialog,page){
+  if(state.providers.some(p=>p.name===name&&p.configured))return true;
+  state.pendingProvider={dialog,page};
+  if(dialog&&$(dialog).open)$(dialog).close();
+  navigate('providers');openProvider(name);
+  message(`请先填写 ${providerLabels[name]} 的 DNS API 凭据`,true);
+  return false;
+}
+function openProvider(name){
+  state.providerEditing=name;
+  const cf=name==='cloudflare';
+  $('provider-title').textContent=`配置 ${providerLabels[name]}`;
+  $('credential-id-row').classList.toggle('hidden',cf);$('credential-id').required=!cf;
+  $('credential-id-label').textContent=name==='alidns'?'AccessKey ID':'SecretId';
+  $('credential-secret-label').textContent=cf?'API Token':name==='alidns'?'AccessKey Secret':'SecretKey';
+  $('credential-id').value='';$('credential-secret').value='';$('provider-error').textContent='';
+  $('credential-hint').textContent=cf?'请使用限制到目标 Zone 的 Token，授予 Zone Read 和 DNS Edit 权限。':'请使用具有目标域名 DNS 查询和记录变更权限的子账号密钥。';
+  $('provider-editor').showModal();
+}
+document.querySelectorAll('.provider-cancel').forEach(b=>b.onclick=()=>{$('provider-editor').close();state.pendingProvider=null;});
+$('provider-editor').addEventListener('cancel',()=>{state.pendingProvider=null;});
+$('provider-form').onsubmit=async event=>{
+  event.preventDefault();$('provider-save').disabled=true;$('provider-error').textContent='';
+  try{
+    await request(`/api/providers/${encodeURIComponent(state.providerEditing)}`,{method:'PUT',body:JSON.stringify({keyId:$('credential-id').value,secret:$('credential-secret').value})});
+    $('credential-id').value='';$('credential-secret').value='';
+    $('provider-editor').close();message('DNS API 凭据已保存');await refresh();
+    const pending=state.pendingProvider;state.pendingProvider=null;
+    if(pending){navigate(pending.page);if(pending.dialog)$(pending.dialog).showModal();}
+  }catch(error){$('provider-error').textContent=error.message;}finally{$('provider-save').disabled=false;}
 };
 boot();
-let polling = false;
-setInterval(async () => {
-  if (document.hidden || $('app').classList.contains('hidden') || $('editor').open || polling) return;
-  polling = true;
-  try { await refresh(); } finally { polling = false; }
-}, 5000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let polling=false;
+setInterval(async()=>{
+  if(document.hidden||$('app').classList.contains('hidden')||document.querySelector('dialog[open]')||polling)return;
+  polling=true;try{await refresh();}finally{polling=false;}
+},5000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

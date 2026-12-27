@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-DATA_DIR="${CADDY_MANAGER_DATA:-/var/lib/caddy-manager}"
+DATA_DIR="${CADDY_MANAGER_DATA:-/opt/caddy-manager}"
 ENV_FILE="${CADDY_MANAGER_ENV_FILE:-/etc/caddy-manager.env}"
 SERVICE_NAME="caddy-manager.service"
 CADDY_DROPIN="/etc/systemd/system/caddy.service.d/caddy-manager.conf"
@@ -18,7 +18,8 @@ if [[ -n "$BACKUP_DIR" && -f "$BACKUP_DIR/Caddyfile.before-manager" ]]; then
   cp -a "$BACKUP_DIR/Caddyfile.before-manager" /etc/caddy/Caddyfile
 fi
 systemctl daemon-reload
-systemctl restart caddy
-rm -f "$ENV_FILE"
-echo "面板已卸载，Caddy 已恢复。运行数据保留在：$DATA_DIR"
+if [[ -f "$DATA_DIR/.legacy-caddy-managed" ]]; then
+  systemctl enable --now caddy.service
+fi
+echo "面板已卸载。运行数据保留在：$DATA_DIR，环境文件保留在：$ENV_FILE"
 echo "如需删除运行数据，请先确认后手动删除。"

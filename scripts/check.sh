@@ -2,24 +2,23 @@
 set -Eeuo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON="$PROJECT_DIR/.venv/bin/python"
-if [[ ! -x "$PYTHON" ]]; then
-  echo "请先按 docs/DEVELOPMENT.md 创建 .venv 并安装 requirements-dev.txt。" >&2
-  exit 1
-fi
 cd "$PROJECT_DIR"
 
-echo '[1/5] 检查 Python 依赖'
-"$PYTHON" -m pip check
-echo '[2/5] 检查 Python 语法'
-"$PYTHON" -m compileall -q flask_app.py scripts tests
-echo '[3/5] 运行隔离的自动化测试'
-"$PYTHON" -m unittest discover -s tests -v
-echo '[4/5] 检查 Shell 脚本语法（不执行安装或服务操作）'
-for script in install.sh scripts/*.sh; do
+CGO_ENABLED=0 go vet ./...
+if [[ "$(uname -s)" == Darwin ]]; then
+  CGO_ENABLED=0 go test ./...
+else
+  go test -race ./...
+fi
+python3 -m unittest discover -s tests -p 'test_release.py' -v
+if command -v node >/dev/null; then
+  node --check public/app.js
+  node --check public/sw.js
+  node --check frontend/glass.js
+  node --check public/liquid-glass/glass.js
+fi
+for script in install.sh push.sh scripts/*.sh; do
   bash -n "$script"
 done
-echo '[5/5] 检查已跟踪文件的未提交差异格式'
 git diff --check
 git diff --cached --check
-echo '本地自动检查通过；页面操作及真实 Caddy 部署需按文档分别验证。'

@@ -1,6 +1,6 @@
 [Unit]
-Description=Caddy Manager Lite
-After=network-online.target caddy.service
+Description=Caddy Manager with embedded reverse proxy
+After=network-online.target
 Wants=network-online.target
 
 [Service]
@@ -9,11 +9,16 @@ User=caddy
 Group=caddy
 WorkingDirectory=/opt/caddy-manager
 EnvironmentFile=/etc/caddy-manager.env
-ExecStart=/usr/bin/python3 /opt/caddy-manager/flask_app.py
+ExecStart=/opt/caddy-manager/caddy-manager
 Restart=on-failure
 RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true
 PrivateTmp=true
+UMask=0077
+ProtectSystem=full
+ProtectHome=true
 
 [Install]
 WantedBy=multi-user.target
