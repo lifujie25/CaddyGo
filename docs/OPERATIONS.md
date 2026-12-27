@@ -5,9 +5,9 @@
 ## 区分开发与发布
 
 - 本地修改、Git 提交、推送到远端、创建版本标签和部署到服务器是不同步骤，记录时分别说明。
-- `VERSION` 保存版本号。发布时同步 README 的版本说明和 `CHANGELOG.md`，检查后创建对应 `vX.Y.Z` 标签。
+- `VERSION` 保存版本号。运行 `bash push.sh` 时自动十进制进位，同步 README 和 `CHANGELOG.md`，检查后创建对应 `go-vX.Y.Z` 标签。
 - 日常改动先写进 CHANGELOG 的“未归入新版本”，发布时再归入版本和日期；文档整理不必单独提升版本。
-- 根目录 `install.sh` 默认下载最新正式 Release 的附件，使用 `CADDY_MANAGER_VERSION=vX.Y.Z` 固定正式版本；没有正式版本、缺包或校验失败即明确报错停止，不回退开发代码。日常推送不改变默认安装版本。
+- 根目录 `install.sh` 默认下载最新正式 Release 的附件，使用 `CADDY_MANAGER_VERSION=go-vX.Y.Z` 固定正式版本；没有正式版本、缺包或校验失败即明确报错停止，不回退开发代码。推送的新版本通过发布检查后成为默认安装版本。
 - 在本地源码目录执行根目录入口也会下载正式包。安装当前源码应明确执行 `scripts/install.sh`，两条路径不再混用。
 - 安装脚本将程序及 `VERSION` 复制到 `/opt/caddy-manager/`，并保存 `install-info.json`，记录版本、标签、提交、来源和安装状态。源码目录安装不会被标记为正式 Release。
 - `ready` 仅代表脚本的服务检查完成；异常退出会尽量记录 `failed`，被强制终止时可能停留在 `installing`，两者均需核查。旧安装没有记录时不推断其版本。

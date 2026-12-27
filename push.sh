@@ -41,4 +41,4 @@ fi
 git tag -a "$tag" -m "Caddy Manager Go $version"
 git push origin HEAD:refs/heads/main
 git push origin "refs/tags/$tag"
-echo "已推送 $tag，GitHub Actions 将验证并发布二进制及 Docker Hub 镜像。"
+echo "已推送 ${tag}，GitHub Actions 将验证并发布二进制及 Docker Hub 镜像。"
