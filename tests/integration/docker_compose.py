@@ -110,6 +110,9 @@ def main():
             check_redirect()
             print('PASS: published web port serves configured redirect', flush=True)
             compose('restart')
+            # Docker may assign different ephemeral host ports after restart.
+            panel_port = published_port(7080)
+            proxy_port = published_port(80)
             client = new_client()
             wait_ready(False)
             api('auth/login', 'POST', account)

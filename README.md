@@ -4,7 +4,7 @@
 
 开发中的 Go 版将管理面板、Caddy 核心、三个 DNS 验证模块及 DDNS 全部编译到同一个可执行文件。无需单独安装 Caddy。
 
-当前版本：`0.0.3`
+当前版本：`0.0.4`
 
 维护者执行 `bash push.sh "发布说明"` 时自动递增版本（逢十进位），推送对应 Git Tag，并由 GitHub Actions 发布二进制及 Docker 镜像。
 
