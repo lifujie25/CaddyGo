@@ -70,11 +70,13 @@ def main():
             compose('config', '--quiet')
             compose('pull')
             compose('up', '-d')
-            architecture = subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{.Architecture}}', args.image], text=True).strip()
-            assert architecture == args.platform.split('/')[1], architecture
-            print(f'PASS: running image architecture is {architecture}', flush=True)
             client = new_client()
             wait_ready(True)
+            machine = subprocess.check_output(command + ['exec', '-T', 'caddy-manager-go', 'uname', '-m'],
+                cwd=ROOT, env=env, text=True, timeout=30).strip()
+            expected_machine = {'linux/amd64': 'x86_64', 'linux/arm64': 'aarch64'}[args.platform]
+            assert machine == expected_machine, machine
+            print(f'PASS: running container architecture is {machine}', flush=True)
             api('auth/setup', 'POST', {**account, 'confirmPassword': password, 'setupToken': token})
             print('PASS: public image starts and requires setup token', flush=True)
             api('sites', 'POST', {'domain': 'compose.example.test', 'listenScheme': 'http',
