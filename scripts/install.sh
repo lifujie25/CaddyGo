@@ -202,10 +202,15 @@ from pathlib import Path
 import sys
 source, target, app, env = sys.argv[1:]
 unit = Path(source).read_text()
-quote = lambda value: json.dumps(value.replace('%', '%%'), ensure_ascii=False)
-unit = unit.replace('WorkingDirectory=/opt/caddy-manager', 'WorkingDirectory=' + quote(app))
-unit = unit.replace('ExecStart=/opt/caddy-manager/caddy-manager', 'ExecStart=' + quote(str(Path(app) / 'caddy-manager')))
-unit = unit.replace('EnvironmentFile=/etc/caddy-manager.env', 'EnvironmentFile=' + quote(env))
+def unit_path(value):
+    if not Path(value).is_absolute() or any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise SystemExit('安装和环境路径必须是绝对路径，且不能包含控制字符')
+    return value.replace('%', '%%')
+# WorkingDirectory and EnvironmentFile accept a single literal path, while
+# ExecStart uses systemd command-line word parsing and needs quoting.
+unit = unit.replace('WorkingDirectory=/opt/caddy-manager', 'WorkingDirectory=' + unit_path(app))
+unit = unit.replace('ExecStart=/opt/caddy-manager/caddy-manager', 'ExecStart=' + json.dumps(unit_path(str(Path(app) / 'caddy-manager')), ensure_ascii=False))
+unit = unit.replace('EnvironmentFile=/etc/caddy-manager.env', 'EnvironmentFile=' + unit_path(env))
 Path(target).write_text(unit)
 PYUNIT
 

@@ -4,7 +4,7 @@
 
 开发中的 Go 版将管理面板、Caddy 核心、三个 DNS 验证模块及 DDNS 全部编译到同一个可执行文件。无需单独安装 Caddy。
 
-当前版本：`2.0.0`（Caddy Manager Go 首个正式版本）
+当前版本：`2.0.1`（Caddy Manager Go 首个正式版本）
 
 开发中的变更见 [更新记录](CHANGELOG.md)，本地改动不代表已发布新版本。
 
@@ -50,10 +50,10 @@
 caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyManager-go/releases/latest/download/install.sh -o "$caddy_installer" && bash "$caddy_installer" && rm -f "$caddy_installer"
 ```
 
-固定安装指定版本（以下以 `v2.0.0` 为例，使用前确认该版本已在发布页提供附件）：
+固定安装指定版本（以下以 `v2.0.1` 为例，使用前确认该版本已在发布页提供附件）：
 
 ```bash
-caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyManager-go/releases/download/v2.0.0/install.sh -o "$caddy_installer" && CADDY_MANAGER_VERSION=v2.0.0 bash "$caddy_installer" && rm -f "$caddy_installer"
+caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyManager-go/releases/download/v2.0.1/install.sh -o "$caddy_installer" && CADDY_MANAGER_VERSION=v2.0.1 bash "$caddy_installer" && rm -f "$caddy_installer"
 ```
 
 旧 Flask 版本的源代码保留用于历史数据迁移测试。没有可用正式 Release、缺包或校验失败时，入口会明确报错停止，不会回退安装开发源码。日常推送开发代码不改变默认安装版本，指定版本仍通过对应正式附件安装。

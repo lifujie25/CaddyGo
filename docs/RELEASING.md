@@ -26,7 +26,7 @@
 
 ## 准备一个版本
 
-以下用 `v2.0.0` 举例。后续发布新版本时更新版本号：
+以下用 `v2.0.1` 举例。后续发布新版本时更新版本号：
 
 1. 将 `VERSION` 和 README 的“当前版本”同步为 `1.0.2`。
 2. 将本次内容从 CHANGELOG 的“未归入新版本”移到 `## 1.0.2 — YYYY-MM-DD`，使用实际发布日期，并保留历史版本说明。
@@ -35,7 +35,7 @@
 
    ```bash
    bash scripts/check.sh
-   python3 scripts/release.py --tag v2.0.0 --check
+   python3 scripts/release.py --tag v2.0.1 --check
    ```
 
 5. 检查差异，将本次修改保存并推送到 `main`。如果主动使用了分支，再合并；不要求必须走 PR。
@@ -50,8 +50,8 @@
 git switch main
 git pull --ff-only
 git status --short
-git tag -a v2.0.0 -m "Caddy Manager Go 2.0.0"
-git push origin v2.0.0
+git tag -a v2.0.1 -m "Caddy Manager Go 2.0.1"
+git push origin v2.0.1
 ```
 
 `Release` 工作流会：
@@ -81,7 +81,7 @@ GitHub 自带的 “Source code” 下载和上述安装包不同，自动生成
 本地也可从干净的已打标签提交生成同样附件：
 
 ```bash
-python3 scripts/release.py --tag v2.0.0
+python3 scripts/release.py --tag v2.0.1
 ```
 
 输出在 `dist/`，不会提交到 Git。相同提交和工具链重复打包应得到相同校验值。打包只读取 Git 已跟踪内容，因此应在提交前确认没有误纳入凭据或数据；忽略的 `.venv/`、`.local/` 和 `dist/` 不会进入包。
@@ -94,12 +94,12 @@ python3 scripts/release.py --tag v2.0.0
 2. 对实际下载的包运行两种发行版的 `--package` 检查，覆盖新安装、旧版升级、账号/站点/环境/本地证书保留、服务重启、备份数据恢复和卸载保留数据。
 3. 在隔离环境另做程序版本回滚演练，按下文核对；现有 `--package` 检查不包含这一步。
 
-以下命令在仓库目录运行，以已公开的本次标签 `v2.0.0` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
+以下命令在仓库目录运行，以已公开的本次标签 `v2.0.1` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
 
 ```bash
 (
   set -euo pipefail
-  caddy_release_tag=v2.0.0
+  caddy_release_tag=v2.0.1
   caddy_release_repo=https://github.com/lifujie25/CaddyManager-go
   caddy_release_dir="$(mktemp -d)"
   trap 'rm -rf -- "$caddy_release_dir"' EXIT

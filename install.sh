@@ -24,7 +24,7 @@ prepare_release() {
   elif [[ "$ref" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     base_url="$repo_url/releases/download/$ref"
   else
-    echo "版本必须为 latest 或正式标签（例如 v2.0.0）；开发源码请使用 scripts/install.sh。" >&2
+    echo "版本必须为 latest 或正式标签（例如 v2.0.1）；开发源码请使用 scripts/install.sh。" >&2
     return 1
   fi
   archive="$work_dir/caddy-manager.tar.gz"
