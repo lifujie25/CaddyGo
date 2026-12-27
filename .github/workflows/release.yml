@@ -85,7 +85,7 @@ jobs:
       - name: Verify actual packaged binaries, install, upgrade and recovery
         env:
           TEST_BASE: ${{ matrix.base }}
-        run: python3 scripts/check_linux.py --base "$TEST_BASE" --package dist/caddy-manager.tar.gz
+        run: python3 scripts/check_linux.py --base "$TEST_BASE" --package dist/caddygo.tar.gz
       - name: Show diagnostic logs on failure
         if: failure()
         run: find .local/linux-tests -name run.log -exec tail -n 100 {} \;
@@ -106,11 +106,11 @@ jobs:
           platforms: linux/amd64
           build-args: BINARY_SOURCE=release-binary
           load: true
-          tags: caddy-manager-go:smoke
+          tags: caddygo:smoke
       - name: Check unprivileged container and persisted data
         run: |
           docker volume create caddy-manager-smoke
-          docker run -d --name caddy-manager-smoke -p 127.0.0.1:17080:7080 -v caddy-manager-smoke:/data caddy-manager-go:smoke
+          docker run -d --name caddy-manager-smoke -p 127.0.0.1:17080:7080 -v caddy-manager-smoke:/data caddygo:smoke
           trap 'docker logs caddy-manager-smoke; docker rm -f caddy-manager-smoke; docker volume rm caddy-manager-smoke' EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS --max-time 2 http://127.0.0.1:17080/api/auth/status | python3 -c 'import sys,json; assert json.load(sys.stdin)["setupRequired"]'; then
@@ -150,7 +150,7 @@ jobs:
           else
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "${RELEASE_TAG#go-}" --notes-file dist/RELEASE_NOTES.md
           fi
-          gh release upload "$RELEASE_TAG" dist/caddy-manager.tar.gz dist/install.sh dist/caddy-manager-linux-amd64 dist/caddy-manager-linux-arm64 dist/SHA256SUMS --clobber
+          gh release upload "$RELEASE_TAG" dist/caddygo.tar.gz dist/caddy-manager.tar.gz dist/install.sh dist/caddygo-linux-amd64 dist/caddygo-linux-arm64 dist/SHA256SUMS --clobber
           gh release edit "$RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md --draft=false --latest
 
   docker:

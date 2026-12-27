@@ -45,4 +45,4 @@ def bump(message):
 
 
 if __name__ == '__main__':
-    print(bump(sys.argv[1] if len(sys.argv) > 1 else '更新 Caddy Manager Go'))
+    print(bump(sys.argv[1] if len(sys.argv) > 1 else '更新 CaddyGo'))

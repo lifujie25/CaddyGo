@@ -7,7 +7,7 @@
 → GitHub Actions 验证、打包、发布 Release → 构建并验证 Docker Hub 镜像
 ```
 
-Go 版从 `0.0.1` 开始独立编号，采用十进制进位，例如 `0.0.9 → 0.1.0`、`0.9.9 → 1.0.0`。新标签使用 `go-vX.Y.Z`，历史 `vX.Y.Z` 标签继续保留。每个新版本的 Git 标签指向对应提交，Release 提供独立下载附件，Docker Hub 提供同名镜像标签及 `latest`。
+CaddyGo 从 `0.0.1` 开始独立编号，采用十进制进位，例如 `0.0.9 → 0.1.0`、`0.9.9 → 1.0.0`。新标签使用 `go-vX.Y.Z`，历史 `vX.Y.Z` 标签继续保留。每个新版本的 Git 标签指向对应提交，Release 提供独立下载附件，Docker Hub 提供同名镜像标签及 `latest`。
 
 ## 发布入口
 
@@ -34,9 +34,10 @@ bash push.sh "发布说明"
 
 | 附件 | 内容 |
 | --- | --- |
-| `caddy-manager.tar.gz` | 对应提交中纳入 Git 的源码与 Linux 双架构二进制，另带 `release.json` 记录完整提交号和标签 |
+| `caddygo.tar.gz` | 对应提交中纳入 Git 的源码与 Linux 双架构二进制，另带 `release.json` 记录完整提交号和标签 |
+| `caddy-manager.tar.gz` | 旧版安装入口的兼容包，与 `caddygo.tar.gz` 内容一致 |
 | `install.sh` | 同一提交的正式安装入口 |
-| `caddy-manager-linux-amd64` / `caddy-manager-linux-arm64` | 可直接运行的单文件程序 |
+| `caddygo-linux-amd64` / `caddygo-linux-arm64` | 可直接运行的单文件程序 |
 | `SHA256SUMS` | 安装包、入口脚本及二进制的 SHA256 校验值 |
 
 GitHub 自带的 “Source code” 下载和上述安装包不同，自动生成的源码包没有 `release.json`，不用于新安装入口。
@@ -44,7 +45,7 @@ GitHub 自带的 “Source code” 下载和上述安装包不同，自动生成
 本地也可从干净的已打标签提交生成同样附件：
 
 ```bash
-python3 scripts/release.py --tag go-v0.0.1
+python3 scripts/release.py --tag go-v0.0.7
 ```
 
 输出在 `dist/`，不会提交到 Git。相同提交和工具链重复打包应得到相同校验值。打包只读取 Git 已跟踪内容，因此应在提交前确认没有误纳入凭据或数据；忽略的 `.venv/`、`.local/` 和 `dist/` 不会进入包。
@@ -53,17 +54,17 @@ python3 scripts/release.py --tag go-v0.0.1
 
 现有工作流在发布前验证标签源码。正式 Release 公开后，还需验证实际下载的附件；完成这些步骤后再将本次发版标记为验收完成。复用现有下载、元数据和 Linux 检查能力，无需另建发布系统，也不增加日常推送的检查范围。
 
-1. 从默认最新入口和本次固定版本入口分别下载三个附件，核对 SHA256、包内版本及提交身份。两个入口应取得本次发布的同一组附件；如果另一个新版本已成为最新，先核实原因。
+1. 从默认最新入口和本次固定版本入口分别下载发布附件，核对 SHA256、包内版本及提交身份。两个入口应取得本次发布的同一组附件；如果另一个新版本已成为最新，先核实原因。
 2. 对实际下载的包运行两种发行版的 `--package` 检查，覆盖新安装、旧版升级、账号/站点/环境/本地证书保留、服务重启、备份数据恢复和卸载保留数据。
 3. 在隔离环境另做程序版本回滚演练，按下文核对；现有 `--package` 检查不包含这一步。
 
-以下命令在仓库目录运行，以已公开的本次标签 `go-v0.0.1` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
+以下命令在仓库目录运行，以已公开的本次标签 `go-v0.0.7` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
 
 ```bash
 (
   set -euo pipefail
-  caddy_release_tag=go-v0.0.1
-  caddy_release_repo=https://github.com/lifujie25/CaddyManager-go
+  caddy_release_tag=go-v0.0.7
+  caddy_release_repo=https://github.com/lifujie25/CaddyGo
   caddy_release_dir="$(mktemp -d)"
   trap 'rm -rf -- "$caddy_release_dir"' EXIT
 
@@ -74,7 +75,7 @@ python3 scripts/release.py --tag go-v0.0.1
     else
       caddy_download_url="$caddy_release_repo/releases/download/$caddy_selection"
     fi
-    for caddy_asset in install.sh caddy-manager.tar.gz SHA256SUMS; do
+    for caddy_asset in install.sh caddygo.tar.gz caddy-manager.tar.gz caddygo-linux-amd64 caddygo-linux-arm64 SHA256SUMS; do
       curl -fLsS --retry 2 "$caddy_download_url/$caddy_asset" \
         -o "$caddy_release_dir/$caddy_selection/$caddy_asset"
     done
@@ -88,7 +89,7 @@ python3 scripts/release.py --tag go-v0.0.1
     )
   done
   cmp "$caddy_release_dir/latest/SHA256SUMS" "$caddy_release_dir/$caddy_release_tag/SHA256SUMS"
-  tar -xzf "$caddy_release_dir/$caddy_release_tag/caddy-manager.tar.gz" -C "$caddy_release_dir"
+  tar -xzf "$caddy_release_dir/$caddy_release_tag/caddygo.tar.gz" -C "$caddy_release_dir"
   python3 - "$caddy_release_dir/caddy-manager" "$caddy_release_tag" <<'PY'
 import subprocess
 import sys
@@ -102,9 +103,9 @@ if info['tag'] != sys.argv[2] or info['commit'] != commit:
 print(f"发布包身份正确：{info['tag']} ({info['commit']})")
 PY
   python3 scripts/check_linux.py --base debian:bookworm-slim \
-    --package "$caddy_release_dir/$caddy_release_tag/caddy-manager.tar.gz"
+    --package "$caddy_release_dir/$caddy_release_tag/caddygo.tar.gz"
   python3 scripts/check_linux.py --base ubuntu:24.04 \
-    --package "$caddy_release_dir/$caddy_release_tag/caddy-manager.tar.gz"
+    --package "$caddy_release_dir/$caddy_release_tag/caddygo.tar.gz"
 )
 ```
 

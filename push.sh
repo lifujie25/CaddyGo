@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")"
-repo='https://github.com/lifujie25/CaddyManager-go.git'
+repo='https://github.com/lifujie25/CaddyGo.git'
 if [[ "${1:-}" == '--release' ]]; then shift; fi
-message="${*:-chore: update Caddy Manager Go}"
+message="${*:-chore: update CaddyGo}"
 if [[ "$(git remote get-url origin)" != "$repo" ]]; then
   echo "origin 不是目标仓库 $repo，请先核对远程地址。" >&2
   exit 1
@@ -38,7 +38,7 @@ if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
   git status --short
   exit 1
 fi
-git tag -a "$tag" -m "Caddy Manager Go $version"
+git tag -a "$tag" -m "CaddyGo $version"
 git push origin HEAD:refs/heads/main
 git push origin "refs/tags/$tag"
 echo "已推送 ${tag}，GitHub Actions 将验证并发布二进制及 Docker Hub 镜像。"

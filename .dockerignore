@@ -14,5 +14,5 @@
 **/data
 # Only release binaries are required from the local build directory.
 dist/*
-!dist/caddy-manager-linux-amd64
-!dist/caddy-manager-linux-arm64
+!dist/caddygo-linux-amd64
+!dist/caddygo-linux-arm64

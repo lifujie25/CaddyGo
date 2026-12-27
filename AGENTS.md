@@ -1,4 +1,4 @@
-# Caddy Manager 开发约定
+# CaddyGo 开发约定
 
 ## 项目边界
 

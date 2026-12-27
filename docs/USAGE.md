@@ -7,20 +7,20 @@
 目标环境为 Debian 12 / Ubuntu 24.04 + systemd；其他发行版需另行验证。默认安装最新正式 Release，不安装 `main` 的开发源码。请使用 root 执行：
 
 ```bash
-curl -fsSL https://github.com/lifujie25/CaddyManager-go/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/lifujie25/CaddyGo/releases/latest/download/install.sh | bash
 ```
 
 固定安装指定版本（以下以 `go-v0.0.1` 为例，使用前确认该版本已在发布页提供附件）：
 
 ```bash
-caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyManager-go/releases/download/go-v0.0.1/install.sh -o "$caddy_installer" && CADDY_MANAGER_VERSION=go-v0.0.1 bash "$caddy_installer" && rm -f "$caddy_installer"
+caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyGo/releases/download/go-v0.0.1/install.sh -o "$caddy_installer" && CADDY_MANAGER_VERSION=go-v0.0.1 bash "$caddy_installer" && rm -f "$caddy_installer"
 ```
 
 旧 Flask 版本的源代码由历史 Git 标签保留，迁移测试直接读取对应标签。没有可用正式 Release、缺包或校验失败时，入口会明确报错停止，不会回退安装开发源码。新版本通过正式发布检查后，默认安装入口自动使用最新发布版本。
 
 安装脚本会：
 
-1. 下载正式发布包并核对 SHA256，安装对应 Linux 架构的内置 Caddy Go 程序（历史版本仍使用 Flask）；
+1. 下载正式发布包并核对 SHA256，安装对应 Linux 架构的CaddyGo 程序（历史版本仍使用 Flask）；
 2. 备份已有 Caddyfile 和 systemd drop-in；
 3. 安装单一 caddy-manager 服务；
 4. 内置代理引擎使用面板生成的 Caddyfile；
@@ -62,7 +62,7 @@ Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使
 推荐直接使用仓库提供的 [compose.yaml](../compose.yaml)：
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyManager-go/main/compose.yaml
+curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyGo/main/compose.yaml
 docker compose up -d
 ```
 
@@ -70,7 +70,7 @@ docker compose up -d
 
 `7080` 为管理面板端口。Compose 中的 `80`（HTTP、自动 HTTPS 跳转及 HTTP-01 验证）、`443`（HTTPS）、`443/udp`（HTTP/3，可选）为反代监听端口示例，请根据面板中实际使用的监听端口增删或修改。自定义监听端口可添加对应映射，例如 `"8899:8899"`。
 
-容器会自动重启，升级时使用同一数据卷。绑定宿主机目录时，该目录需允许 UID 65532 写入。
+容器会自动重启，升级时使用同一数据卷。已有旧版 Compose 可直接更新旧镜像，或仅将 image 改为 `lifj25/caddygo:latest`，保留服务名、项目名和数据卷；新配置使用 `caddygo` 服务名。绑定宿主机目录时，该目录需允许 UID 65532 写入。
 
 ```bash
 docker compose pull
@@ -83,8 +83,8 @@ docker compose up -d
 
 ```yaml
 services:
-  caddy-manager-go:
-    image: lifj25/caddy-manager-go:latest
+  caddygo:
+    image: lifj25/caddygo:latest
     network_mode: host
     restart: unless-stopped
     volumes:
@@ -101,8 +101,8 @@ volumes:
 正式发布附件提供 Linux AMD64 与 ARM64 单文件可执行程序。下载对应架构后赋予执行权限，在独立可写目录内运行：
 
 ```bash
-chmod +x caddy-manager
-./caddy-manager
+chmod +x caddygo
+./caddygo
 ```
 
 面板默认监听 127.0.0.1:7080，代理监听端口在控制台管理。Linux 上监听 80/443 需要相应绑定权限。更换程序前停止服务，替换可执行文件后重启，同目录的 SQLite 数据库和证书无需替换。
@@ -112,15 +112,15 @@ chmod +x caddy-manager
 这个入口安装当前目录中的源码，不会自动选择正式版本。运行前核对当前提交及本地改动；源码安装会记录为 `git` 或 `directory` 来源。
 
 ```bash
-git clone https://github.com/lifujie25/CaddyManager-go.git
-cd CaddyManager-go
+git clone https://github.com/lifujie25/CaddyGo.git
+cd CaddyGo
 sudo ./scripts/install.sh
 # Go 开发版源码安装需要 Go 1.27.5 或更新版本
 ```
 
 ## 数据和配置
 
-应用默认使用二进制文件所在目录。例如将程序置于 `/opt/caddy-manager/`：
+应用默认使用二进制文件所在目录。系统服务、环境变量及 `caddy-manager.db` 沿用原名称，旧版可直接升级并读取原数据。例如一键安装的默认目录 `/opt/caddy-manager/`：
 
 ```text
 /opt/caddy-manager/

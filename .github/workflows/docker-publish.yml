@@ -56,9 +56,13 @@ jobs:
             exit 1
           fi
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" = false
-          gh release download "$RELEASE_TAG" --pattern 'caddy-manager-linux-*' --pattern SHA256SUMS --dir dist
+          gh release download "$RELEASE_TAG" --pattern 'caddy*-linux-*' --pattern SHA256SUMS --dir dist
           cd dist
-          test -s caddy-manager-linux-amd64 && test -s caddy-manager-linux-arm64
+          if [ -s caddygo-linux-amd64 ]; then
+            test -s caddygo-linux-arm64
+          else
+            test -s caddy-manager-linux-amd64 && test -s caddy-manager-linux-arm64
+          fi
           sha256sum -c --ignore-missing SHA256SUMS
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -73,14 +77,17 @@ jobs:
         run: |
           version="${RELEASE_TAG#go-}"
           version="${version#v}"
-          image="$DOCKERHUB_USERNAME/caddy-manager-go"
+          image="$DOCKERHUB_USERNAME/caddygo"
+          legacy_image="$DOCKERHUB_USERNAME/caddy-manager-go"
           {
             echo "version=$version"
             echo 'tags<<IMAGE_TAGS'
             if [[ "$RELEASE_TAG" == v* ]]; then echo "$image:$version"; fi
             echo "$image:$RELEASE_TAG"
+            echo "$legacy_image:$RELEASE_TAG"
             if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')" = "$RELEASE_TAG" ]; then
               echo "$image:latest"
+              echo "$legacy_image:latest"
             fi
             echo 'IMAGE_TAGS'
           } >> "$GITHUB_OUTPUT"
@@ -113,11 +120,11 @@ jobs:
       - name: Verify public AMD64 and ARM64 image manifest
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^(go-)?v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
-          image="$DOCKERHUB_USERNAME/caddy-manager-go:$RELEASE_TAG"
+          image="$DOCKERHUB_USERNAME/caddygo:$RELEASE_TAG"
           docker buildx imagetools inspect --raw "$image" | python3 -c 'import json,sys; platforms={(m["platform"]["os"],m["platform"]["architecture"]) for m in json.load(sys.stdin)["manifests"]}; assert {("linux","amd64"),("linux","arm64")}<=platforms, platforms; print("PASS: both Linux architectures")'
       - name: Verify Compose deployment from public image
         env:
           TEST_PLATFORM: ${{ matrix.platform }}
         run: |
           version="${RELEASE_TAG#go-}"
-          python3 tests/integration/docker_compose.py --image "$DOCKERHUB_USERNAME/caddy-manager-go:$RELEASE_TAG" --platform "$TEST_PLATFORM" --version "${version#v}"
+          python3 tests/integration/docker_compose.py --image "$DOCKERHUB_USERNAME/caddygo:$RELEASE_TAG" --platform "$TEST_PLATFORM" --version "${version#v}"

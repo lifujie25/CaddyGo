@@ -10,6 +10,7 @@ import tempfile
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 
@@ -88,19 +89,21 @@ def build(tag, output):
             info.size, info.mode, info.mtime = len(binary), 0o755, timestamp
             target.addfile(info, io.BytesIO(binary))
     output.mkdir(parents=True, exist_ok=True)
-    package = output / 'caddy-manager.tar.gz'
+    package = output / 'caddygo.tar.gz'
     with package.open('wb') as raw, gzip.GzipFile(fileobj=raw, mode='wb', filename='', mtime=0) as zipped:
         zipped.write(content.getvalue())
+    legacy_package = output / 'caddy-manager.tar.gz'
+    shutil.copyfile(package, legacy_package)
     installer = output / 'install.sh'
     installer.write_bytes(subprocess.check_output(['git', '-C', str(ROOT), 'show', f'{commit}:install.sh']))
     binary_paths = []
     for name, binary in binaries.items():
-        path = output / name
+        path = output / name.replace("caddy-manager-", "caddygo-")
         path.write_bytes(binary)
         path.chmod(0o755)
         binary_paths.append(path)
     (output / 'SHA256SUMS').write_text(''.join(
-        f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in (package, installer, *binary_paths)))
+        f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n' for path in (package, legacy_package, installer, *binary_paths)))
     (output / 'RELEASE_NOTES.md').write_text(notes)
     return commit
 

@@ -1,4 +1,4 @@
-module github.com/lifujie25/CaddyManager-go
+module github.com/lifujie25/CaddyGo
 
 go 1.27.5
 

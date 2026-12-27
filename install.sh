@@ -15,7 +15,7 @@ download() {
 # Separate download checks from root/service operations for isolated tests.
 prepare_release() {
   local work_dir="$1"
-  local repo_url="${CADDY_MANAGER_REPO:-https://github.com/lifujie25/CaddyManager-go}"
+  local repo_url="${CADDY_MANAGER_REPO:-https://github.com/lifujie25/CaddyGo}"
   local ref="${CADDY_MANAGER_VERSION:-latest}"
   local base_url archive expected actual version file
   repo_url="${repo_url%/}"
@@ -27,14 +27,23 @@ prepare_release() {
     echo "版本必须为 latest 或正式标签（例如 go-v0.0.1）；开发源码请使用 scripts/install.sh。" >&2
     return 1
   fi
-  archive="$work_dir/caddy-manager.tar.gz"
-  echo "下载 Caddy Manager 正式发布包：$ref"
-  if ! download "$base_url/SHA256SUMS" "$work_dir/SHA256SUMS" || \
-     ! download "$base_url/caddy-manager.tar.gz" "$archive"; then
+  echo "下载 CaddyGo 正式发布包：$ref"
+  if ! download "$base_url/SHA256SUMS" "$work_dir/SHA256SUMS"; then
     echo "无法取得完整发布包。请确认已发布该版本；不会回退安装 main 或旧标签源码。" >&2
     return 1
   fi
-  expected="$(awk '$2 == "caddy-manager.tar.gz" {print $1}' "$work_dir/SHA256SUMS")"
+  local archive_name="caddygo.tar.gz"
+  expected="$(awk -v name="$archive_name" '$2 == name {print $1}' "$work_dir/SHA256SUMS")"
+  # Historical releases use the original package name.
+  if [[ -z "$expected" ]]; then
+    archive_name="caddy-manager.tar.gz"
+    expected="$(awk -v name="$archive_name" '$2 == name {print $1}' "$work_dir/SHA256SUMS")"
+  fi
+  archive="$work_dir/$archive_name"
+  if ! download "$base_url/$archive_name" "$archive"; then
+    echo "无法取得完整发布包。请确认已发布该版本；不会回退安装 main 或旧标签源码。" >&2
+    return 1
+  fi
   if [[ ! "$expected" =~ ^[a-f0-9]{64}$ ]]; then
     echo "发布包校验清单无效。" >&2
     return 1

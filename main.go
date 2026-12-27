@@ -295,7 +295,7 @@ func run() error {
 			_ = server.Close()
 		}
 	}()
-	log.Printf("Caddy Manager listening on %s", address)
+	log.Printf("CaddyGo listening on %s", address)
 	err = server.Serve(listener)
 	cancel()
 	<-shutdownDone

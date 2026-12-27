@@ -66,7 +66,7 @@ def main():
         original = ['docker', 'compose', '-p', project, '-f', str(ROOT / 'compose.yaml')]
         config = json.loads(subprocess.check_output(original + ['config', '--format', 'json'],
             cwd=ROOT, env=env, text=True, timeout=30))
-        service = config['services']['caddy-manager-go']
+        service = config['services']['caddygo']
         assert {(p['target'], p.get('protocol', 'tcp')) for p in service['ports']} == {
             (7080, 'tcp'), (80, 'tcp'), (443, 'tcp'), (443, 'udp')}
         service.update(image=args.image, platform=args.platform)
@@ -78,7 +78,7 @@ def main():
         command = ['docker', 'compose', '-p', project, '-f', str(test_config)]
 
         def published_port(target):
-            address = subprocess.check_output(command + ['port', 'caddy-manager-go', str(target)],
+            address = subprocess.check_output(command + ['port', 'caddygo', str(target)],
                 cwd=ROOT, env=env, text=True, timeout=30).strip()
             return int(address.rsplit(':', 1)[1])
 
@@ -94,7 +94,7 @@ def main():
             proxy_port = published_port(80)
             client = new_client()
             wait_ready(True)
-            machine = subprocess.check_output(command + ['exec', '-T', 'caddy-manager-go', 'uname', '-m'],
+            machine = subprocess.check_output(command + ['exec', '-T', 'caddygo', 'uname', '-m'],
                 cwd=ROOT, env=env, text=True, timeout=30).strip()
             expected_machine = {'linux/amd64': 'x86_64', 'linux/arm64': 'aarch64'}[args.platform]
             assert machine == expected_machine, machine

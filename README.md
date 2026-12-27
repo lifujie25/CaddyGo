@@ -1,8 +1,10 @@
-# Caddy Manager Go
+<img src="public/icon-192.png" alt="CaddyGo" width="76" align="right">
+
+# CaddyGo
 
 轻量级 Caddy 反向代理管理面板，适合 NAS、家庭服务器和 VPS。Go 单文件运行，内置 Caddy 和 DNS 插件，支持桌面及移动端液态玻璃界面。
 
-当前版本：`0.0.6` · [最新版本下载](https://github.com/lifujie25/CaddyManager-go/releases/latest) · [Docker Hub](https://hub.docker.com/r/lifj25/caddy-manager-go)
+当前版本：`0.0.7` · [最新版本下载](https://github.com/lifujie25/CaddyGo/releases/latest) · [Docker Hub](https://hub.docker.com/r/lifj25/caddygo)
 
 ## 主要功能
 
@@ -19,7 +21,7 @@
 支持 Debian 12、Ubuntu 24.04。请使用 root 执行以下命令。
 
 ```bash
-curl -fsSL https://github.com/lifujie25/CaddyManager-go/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/lifujie25/CaddyGo/releases/latest/download/install.sh | bash
 ```
 
 自动安装最新正式版本并启用开机自启。升级时执行同一条命令，保留数据库及证书。默认管理地址为 `http://127.0.0.1:7080`，首次访问设置管理员账号和密码。远程访问方式见[使用说明](docs/USAGE.md)。
@@ -29,13 +31,13 @@ curl -fsSL https://github.com/lifujie25/CaddyManager-go/releases/latest/download
 支持 Linux AMD64 / ARM64。下载 [compose.yaml](compose.yaml) 并启动。
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyManager-go/main/compose.yaml
+curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyGo/main/compose.yaml
 docker compose up -d
 ```
 
 访问 `http://服务器IP:7080`，首次设置管理员账号和密码。反代端口根据实际监听端口增删或修改，Linux 也支持 [Host 网络模式](docs/USAGE.md#linux-host-网络模式)。首次配置完成前，请仅在可信网络开放管理面板。
 
-升级时执行以下命令。
+升级时执行以下命令。旧版 Docker 用户可沿用现有 Compose，或仅将镜像地址改为 `lifj25/caddygo:latest`，保留原数据卷。
 
 ```bash
 docker compose pull && docker compose up -d
@@ -43,11 +45,11 @@ docker compose pull && docker compose up -d
 
 ## 单文件运行
 
-从 [最新版本](https://github.com/lifujie25/CaddyManager-go/releases/latest) 下载对应架构的二进制文件，重命名为 `caddy-manager` 并运行。
+从 [最新版本](https://github.com/lifujie25/CaddyGo/releases/latest) 下载对应架构的二进制文件，重命名为 `caddygo` 并运行。
 
 ```bash
-chmod +x caddy-manager
-./caddy-manager
+chmod +x caddygo
+./caddygo
 ```
 
 数据库 `caddy-manager.db` 和证书目录 `certificates/` 默认与程序同目录。

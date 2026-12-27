@@ -1,6 +1,6 @@
 services:
-  caddy-manager-go:
-    image: lifj25/caddy-manager-go:latest
+  caddygo:
+    image: lifj25/caddygo:latest
     restart: unless-stopped
     ports:
       - "7080:7080" # 管理面板端口
@@ -10,7 +10,7 @@ services:
       - "443:443/udp" # HTTP/3（可选）
       # - "8899:8899" # 自定义反代监听端口示例
     volumes:
-      - caddy-manager-data:/data
+      - caddy-manager-data:/data # 沿用已有数据卷名称，方便升级
 
 volumes:
   caddy-manager-data:

@@ -75,7 +75,7 @@ async function boot(){
     state.setupTokenRequired=status.setupTokenRequired;
     if(status.version){
       document.querySelectorAll('.app-version').forEach(node=>node.textContent=`v${status.version}`);
-      document.querySelectorAll('.brand').forEach(node=>node.title=`Caddy Manager Go v${status.version}`);
+      document.querySelectorAll('.brand').forEach(node=>node.title=`CaddyGo v${status.version}`);
     }
     if(status.setupRequired)return showAuth('setup');
     if(!status.authenticated)return showAuth('login');

@@ -112,9 +112,12 @@ prepare_release "$WORK_DIR"
         (self.repo / '.local').mkdir()
         (self.repo / '.local/private-data').write_text('must not ship')
         commit = self.build()
-        first = (self.assets / 'caddy-manager.tar.gz').read_bytes()
-        self.build()
+        first = (self.assets / 'caddygo.tar.gz').read_bytes()
         self.assertEqual(first, (self.assets / 'caddy-manager.tar.gz').read_bytes())
+        self.assertTrue((self.assets / 'caddygo-linux-amd64').is_file())
+        self.assertTrue((self.assets / 'caddygo-linux-arm64').is_file())
+        self.build()
+        self.assertEqual(first, (self.assets / 'caddygo.tar.gz').read_bytes())
         with tarfile.open(fileobj=io.BytesIO(first), mode='r:gz') as package:
             info = json.load(package.extractfile('caddy-manager/release.json'))
             self.assertEqual(info, dict(version='1.0.1', tag='v1.0.1', commit=commit))
@@ -193,6 +196,16 @@ prepare_release "$WORK_DIR"
                 self.assertTrue((work / 'caddy-manager/release.json').is_file())
                 self.assertEqual(len(requests.splitlines()), 2)
                 self.assertTrue(all(route in line for line in requests.splitlines()))
+                self.assertIn('/caddygo.tar.gz', requests)
+
+    def test_install_accepts_historical_package_name(self):
+        self.build()
+        (self.assets / 'caddygo.tar.gz').unlink()
+        self.checksum()
+        result, work, requests = self.prepare('v1.0.1')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('/caddy-manager.tar.gz', requests)
+        self.assertTrue((work / 'caddy-manager/release.json').is_file())
 
     def test_missing_release_never_falls_back_to_main(self):
         result, work, requests = self.prepare()
@@ -203,7 +216,7 @@ prepare_release "$WORK_DIR"
 
     def test_corrupt_package_is_not_extracted(self):
         self.build()
-        with (self.assets / 'caddy-manager.tar.gz').open('ab') as package:
+        with (self.assets / 'caddygo.tar.gz').open('ab') as package:
             package.write(b'corrupt')
         result, work, _ = self.prepare()
         self.assertNotEqual(result.returncode, 0)
