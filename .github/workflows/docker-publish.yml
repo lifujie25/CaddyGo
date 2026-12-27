@@ -7,6 +7,11 @@ on:
         description: Published GitHub release tag
         required: true
         type: string
+      verify_only:
+        description: Only test an already published image
+        required: false
+        type: boolean
+        default: false
     secrets:
       DOCKERHUB_TOKEN:
         required: false
@@ -16,6 +21,11 @@ on:
         description: Published GitHub release tag (for example v2.0.1)
         required: true
         type: string
+      verify_only:
+        description: Only test an already published image
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +36,7 @@ concurrency:
 
 jobs:
   push:
+    if: ${{ !inputs.verify_only }}
     runs-on: ubuntu-latest
     env:
       DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || 'lifj25' }}
@@ -81,3 +92,21 @@ jobs:
             VERSION=${{ steps.image.outputs.version }}
           push: true
           tags: ${{ steps.image.outputs.tags }}
+
+  verify:
+    needs: push
+    if: ${{ !cancelled() && (inputs.verify_only || needs.push.result == 'success') }}
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || 'lifj25' }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Verify public AMD64 and ARM64 image manifest
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+          image="$DOCKERHUB_USERNAME/caddy-manager-go:${RELEASE_TAG#v}"
+          docker buildx imagetools inspect --raw "$image" | python3 -c 'import json,sys; platforms={(m["platform"]["os"],m["platform"]["architecture"]) for m in json.load(sys.stdin)["manifests"]}; assert {("linux","amd64"),("linux","arm64")}<=platforms, platforms; print("PASS: both Linux architectures")'
+      - name: Verify Compose deployment from public image
+        run: python3 tests/integration/docker_compose.py --image "$DOCKERHUB_USERNAME/caddy-manager-go:${RELEASE_TAG#v}"

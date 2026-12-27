@@ -1,0 +1,16 @@
+services:
+  caddy-manager-go:
+    image: lifj25/caddy-manager-go:latest
+    restart: unless-stopped
+    ports:
+      - "7080:7080"
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CADDY_MANAGER_SETUP_TOKEN: "${CADDY_MANAGER_SETUP_TOKEN:?Set a strong random setup token}"
+    volumes:
+      - caddy-manager-data:/data
+
+volumes:
+  caddy-manager-data:

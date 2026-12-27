@@ -99,16 +99,21 @@ sudo systemctl restart caddy-manager
 
 Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使用正式 Release 中已经验证的二进制。容器默认以 UID/GID 65532 运行，工作数据存储在 `/data`，命名卷可直接用于升级保留数据。
 
+推荐直接使用仓库提供的 [compose.yaml](compose.yaml)：
+
 ```bash
-setup_token="$(openssl rand -hex 24)"
-printf '初始化令牌：%s\n' "$setup_token"
-docker run -d --name caddy-manager-go --restart unless-stopped \
-  -p 127.0.0.1:7080:7080 -p 80:80 -p 443:443 -p 443:443/udp \
-  -e CADDY_MANAGER_SETUP_TOKEN="$setup_token" \
-  -v caddy-manager-data:/data lifj25/caddy-manager-go:latest
+curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyManager-go/main/compose.yaml
+export CADDY_MANAGER_SETUP_TOKEN="$(openssl rand -hex 24)"
+printf '初始化令牌：%s\n' "$CADDY_MANAGER_SETUP_TOKEN"
+docker compose up -d
 ```
 
-请通过本机、SSH 隧道或 HTTPS 进入管理面板并输入这次初始化令牌。使用额外监听端口时按需添加 Docker 端口映射。绑定宿主机目录时，该目录需允许 UID 65532 写入。更新容器时使用同一数据卷。
+首次访问 `http://服务器IP:7080` 时填写初始化令牌并设置管理员账号。通过可信内网、SSH 隧道或 HTTPS 访问管理面板。容器会自动重启，升级时使用同一数据卷；额外监听端口只需在 Compose 的 `ports` 中添加对应映射，例如 `"8899:8899"`。绑定宿主机目录时，该目录需允许 UID 65532 写入。
+
+```bash
+docker compose pull
+docker compose up -d
+```
 
 ## 单文件运行和升级
 
@@ -127,7 +132,7 @@ chmod +x caddy-manager
 
 ```bash
 git clone https://github.com/lifujie25/CaddyManager-go.git
-cd CaddyManager
+cd CaddyManager-go
 sudo ./scripts/install.sh
 # Go 开发版源码安装需要 Go 1.27.5 或更新版本
 ```
