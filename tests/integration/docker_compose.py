@@ -26,6 +26,8 @@ def main():
     env = os.environ.copy()
     env.pop('CADDY_MANAGER_SETUP_TOKEN', None)
     client = None
+    panel_port = None
+    proxy_port = None
 
     def new_client():
         return urllib.request.build_opener(urllib.request.ProxyHandler({}),
@@ -33,7 +35,7 @@ def main():
 
     def api(path, method='GET', data=None):
         payload = json.dumps(data).encode() if data is not None else None
-        request = urllib.request.Request('http://127.0.0.1:7080/api/' + path,
+        request = urllib.request.Request(f'http://127.0.0.1:{panel_port}/api/' + path,
             data=payload, method=method, headers={'Content-Type': 'application/json'})
         with client.open(request, timeout=8) as response:
             return json.load(response)
@@ -49,7 +51,7 @@ def main():
         raise RuntimeError('管理面板未就绪')
 
     def check_redirect():
-        connection = http.client.HTTPConnection('127.0.0.1', 80, timeout=5)
+        connection = http.client.HTTPConnection('127.0.0.1', proxy_port, timeout=5)
         try:
             connection.request('GET', '/test?q=1', headers={'Host': 'compose.example.test'})
             response = connection.getresponse()
@@ -59,9 +61,26 @@ def main():
             connection.close()
 
     with tempfile.TemporaryDirectory(prefix='caddy-compose-') as tmp:
-        override = Path(tmp) / 'override.yaml'
-        override.write_text(json.dumps({'services': {'caddy-manager-go': {'image': args.image, 'platform': args.platform}}}))
-        command = ['docker', 'compose', '-p', project, '-f', str(ROOT / 'compose.yaml'), '-f', str(override)]
+        # Validate the actual distributed Compose file, then use ephemeral loopback
+        # host ports so other services on shared CI runners cannot block the test.
+        original = ['docker', 'compose', '-p', project, '-f', str(ROOT / 'compose.yaml')]
+        config = json.loads(subprocess.check_output(original + ['config', '--format', 'json'],
+            cwd=ROOT, env=env, text=True, timeout=30))
+        service = config['services']['caddy-manager-go']
+        assert {(p['target'], p.get('protocol', 'tcp')) for p in service['ports']} == {
+            (7080, 'tcp'), (80, 'tcp'), (443, 'tcp'), (443, 'udp')}
+        service.update(image=args.image, platform=args.platform)
+        for mapping in service['ports']:
+            mapping['host_ip'] = '127.0.0.1'
+            mapping.pop('published', None)
+        test_config = Path(tmp) / 'compose.json'
+        test_config.write_text(json.dumps(config))
+        command = ['docker', 'compose', '-p', project, '-f', str(test_config)]
+
+        def published_port(target):
+            address = subprocess.check_output(command + ['port', 'caddy-manager-go', str(target)],
+                cwd=ROOT, env=env, text=True, timeout=30).strip()
+            return int(address.rsplit(':', 1)[1])
 
         def compose(*arguments, check=True):
             subprocess.run(command + list(arguments), cwd=ROOT, env=env, check=check, timeout=240)
@@ -71,6 +90,8 @@ def main():
             compose('config', '--quiet')
             compose('pull')
             compose('up', '-d')
+            panel_port = published_port(7080)
+            proxy_port = published_port(80)
             client = new_client()
             wait_ready(True)
             machine = subprocess.check_output(command + ['exec', '-T', 'caddy-manager-go', 'uname', '-m'],
