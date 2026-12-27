@@ -316,6 +316,8 @@ async function refresh(){
     $('header-status-text').textContent=status.mode==='preview'?(state.realCertificates?'本地监听 · ACME 已启用':'本地预览 · 引擎就绪'):status.mode==='skip'?'本地预览':status.reachable?'运行正常':'引擎异常';
     document.querySelector('.header-status').classList.toggle('error',!status.reachable&&status.mode==='production');
     $('settings-mode').textContent=status.message;
+    $('settings-caddy-version').textContent=status.caddyVersion?`Caddy ${status.caddyVersion}`:'内置';
+    $('engine-version').textContent=status.caddyVersion?`Caddy ${status.caddyVersion}`:'内置代理引擎';
     renderOverview();renderSites();renderRedirects();renderCertificates();renderManagedCertificates();renderJobs();renderProviders();renderAccessPolicies();
   }catch(error){if(error.status===401)return showAuth('login','登录已过期，请重新登录。');message(error.message,true);}
 }

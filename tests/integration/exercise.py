@@ -161,6 +161,8 @@ def main():
         assert 'CADDY_MANAGER_QA_PRESERVE=yes' in ENV.read_text()
         environment = ENV.read_bytes()
         assert api('status')['embedded']
+        assert api('status')['caddyVersion'].startswith('v2.')
+        assert run('systemctl', 'is-active', 'caddygo.service') == 'active'
         assert ca.read_bytes() == root_certificate
         assert eventually(lambda: https_request(ca)) == leaf
         assert (DATA / 'caddy-manager.db').stat().st_mode & 0o777 == 0o600
@@ -210,6 +212,7 @@ def main():
         assert snapshot() == preserved
         assert ENV.read_bytes() == environment
         assert not Path('/etc/systemd/system/caddy-manager.service').exists()
+        assert not Path('/etc/systemd/system/caddygo.service').is_symlink()
         legacy_active = subprocess.run(['systemctl','is-active','--quiet','caddy'],check=False).returncode == 0
         assert legacy_active == (args.scenario == 'upgrade')
         passed('uninstall keeps data and restores legacy service only on migration')

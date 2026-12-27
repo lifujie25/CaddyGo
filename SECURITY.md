@@ -4,7 +4,7 @@ Please do not publish passwords, API tokens, private keys, `auth.json`, site dat
 
 The management panel changes Caddy's reverse-proxy configuration. Keep the panel behind HTTPS or a private network, and never expose Caddy's Admin API on port 2019.
 
-Before the first administrator account is configured, restrict access to the management panel to a trusted network. Optionally set `CADDY_MANAGER_SETUP_TOKEN` to require a secret during initial setup.
+Before the first administrator account is configured, restrict access to the management panel to a trusted network. Optionally set `CADDYGO_SETUP_TOKEN` to require a secret during initial setup.
 
 For a suspected vulnerability, contact the maintainer privately before opening a public issue.
 

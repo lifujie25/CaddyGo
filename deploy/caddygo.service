@@ -22,3 +22,4 @@ ProtectHome=true
 
 [Install]
 WantedBy=multi-user.target
+Alias=caddygo.service

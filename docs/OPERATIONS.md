@@ -5,9 +5,9 @@
 ## 区分开发与发布
 
 - 本地修改、Git 提交、推送到远端、创建版本标签和部署到服务器是不同步骤，记录时分别说明。
-- `VERSION` 保存版本号。运行 `bash push.sh` 时自动十进制进位，同步 README 和 `CHANGELOG.md`，检查后创建对应 `go-vX.Y.Z` 标签。
+- `VERSION` 保存版本号。运行 `bash push.sh` 时自动十进制进位，同步 README 和 `CHANGELOG.md`，GitHub Actions 检查 Caddy 版本、测试后创建对应 `go-vX.Y.Z` 标签。
 - 日常改动先写进 CHANGELOG 的“未归入新版本”，发布时再归入版本和日期；文档整理不必单独提升版本。
-- 根目录 `install.sh` 默认下载最新正式 Release 的附件，使用 `CADDY_MANAGER_VERSION=go-vX.Y.Z` 固定正式版本；没有正式版本、缺包或校验失败即明确报错停止，不回退开发代码。推送的新版本通过发布检查后成为默认安装版本。
+- 根目录 `install.sh` 默认下载最新正式 Release 的附件，使用 `CADDYGO_VERSION=go-vX.Y.Z` 固定正式版本；没有正式版本、缺包或校验失败即明确报错停止，不回退开发代码。推送的新版本通过发布检查后成为默认安装版本。
 - 在本地源码目录执行根目录入口也会下载正式包。安装当前源码应明确执行 `scripts/install.sh`，两条路径不再混用。
 - 安装脚本将程序及 `VERSION` 复制到 `/opt/caddy-manager/`，并保存 `install-info.json`，记录版本、标签、提交、来源和安装状态。源码目录安装不会被标记为正式 Release。
 - `ready` 仅代表脚本的服务检查完成；异常退出会尽量记录 `failed`，被强制终止时可能停留在 `installing`，两者均需核查。旧安装没有记录时不推断其版本。
@@ -34,7 +34,7 @@
 | 版本及安装状态 | `/opt/caddy-manager/VERSION`、`/opt/caddy-manager/install-info.json` |
 | 管理员、站点、DDNS 数据库 | `/opt/caddy-manager/caddy-manager.db` |
 | 面板环境配置 | `/etc/caddy-manager.env` |
-| 面板服务 | `/etc/systemd/system/caddy-manager.service` |
+| 面板服务 | `/etc/systemd/system/caddy-manager.service`（`caddygo.service` 别名） |
 | 历史版 Caddy 服务覆盖配置（仅迁移场景） | `/etc/systemd/system/caddy.service.d/caddy-manager.conf` |
 | 安装前配置和备份脚本输出 | `/var/backups/caddy-manager/` |
 | Caddy 证书及账户存储 | `/opt/caddy-manager/certificates/`，迁移时复制原有证书存储 |
@@ -42,7 +42,7 @@
 查看服务：
 
 ```bash
-sudo systemctl status caddy-manager
+sudo systemctl status caddygo
 ```
 
 ## 三种备份的范围
@@ -56,17 +56,17 @@ sudo systemctl status caddy-manager
 默认安装可使用：
 
 ```bash
-sudo systemctl stop caddy-manager
+sudo systemctl stop caddygo
 sudo /opt/caddy-manager/scripts/backup.sh
-sudo systemctl start caddy-manager
+sudo systemctl start caddygo
 ```
 
 备份脚本不会读取或解析环境文件。使用自定义路径时，明确传入实际值，例如：
 
 ```bash
-sudo env CADDY_MANAGER_DATA=/实际数据目录 \
-  CADDY_MANAGER_ENV_FILE=/实际环境文件 \
-  CADDY_MANAGER_BACKUP_DIR=/实际备份目录 \
+sudo env CADDYGO_DATA=/实际数据目录 \
+  CADDYGO_ENV_FILE=/实际环境文件 \
+  CADDYGO_BACKUP_DIR=/实际备份目录 \
   /opt/caddy-manager/scripts/backup.sh
 ```
 

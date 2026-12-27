@@ -2,9 +2,9 @@
 set -Eeuo pipefail
 
 APP_DIR="${APP_DIR:-/opt/caddy-manager}"
-LEGACY_DATA_DIR="${CADDY_MANAGER_DATA:-/var/lib/caddy-manager}"
+LEGACY_DATA_DIR="${CADDYGO_DATA:-${CADDY_MANAGER_DATA:-/var/lib/caddy-manager}}"
 DATA_DIR="$APP_DIR"
-ENV_FILE="${CADDY_MANAGER_ENV_FILE:-/etc/caddy-manager.env}"
+ENV_FILE="${CADDYGO_ENV_FILE:-${CADDY_MANAGER_ENV_FILE:-/etc/caddy-manager.env}}"
 SERVICE_NAME="caddy-manager.service"
 CADDY_DROPIN_DIR="/etc/systemd/system/caddy.service.d"
 CADDY_DROPIN="$CADDY_DROPIN_DIR/caddy-manager.conf"
@@ -75,9 +75,11 @@ umask 077
 mkdir -p "$BACKUP_ROOT" "$APP_DIR"
 backup_dir="$(mktemp -d "$BACKUP_ROOT/$timestamp-XXXXXX")"
 if [[ -f "$ENV_FILE" ]]; then
-  previous_data="$(sed -n 's/^CADDY_MANAGER_DATA=//p' "$ENV_FILE" | tail -n 1)"
+  previous_data="$(sed -n 's/^CADDYGO_DATA=//p' "$ENV_FILE" | tail -n 1)"
+  [[ -n "$previous_data" ]] || previous_data="$(sed -n 's/^CADDY_MANAGER_DATA=//p' "$ENV_FILE" | tail -n 1)"
   [[ -z "$previous_data" ]] || LEGACY_DATA_DIR="$previous_data"
-  previous_certificates="$(sed -n 's/^CADDY_MANAGER_CERT_STORAGE=//p' "$ENV_FILE" | tail -n 1)"
+  previous_certificates="$(sed -n 's/^CADDYGO_CERT_STORAGE=//p' "$ENV_FILE" | tail -n 1)"
+  [[ -n "$previous_certificates" ]] || previous_certificates="$(sed -n 's/^CADDY_MANAGER_CERT_STORAGE=//p' "$ENV_FILE" | tail -n 1)"
 else
   previous_certificates=""
 fi
@@ -189,14 +191,14 @@ fi
 echo "[5/7] 写入运行设置"
 if [[ ! -f "$ENV_FILE" ]]; then
   cat > "$ENV_FILE" <<EOF
-CADDY_MANAGER_HOST=127.0.0.1
-CADDY_MANAGER_PORT=7080
+CADDYGO_HOST=127.0.0.1
+CADDYGO_PORT=7080
 EOF
 fi
-sed -i '/^CADDY_MANAGER_DATA=/d; /^CADDY_MANAGER_CERT_STORAGE=/d; /^CADDY_MANAGER_LEGACY_DATA=/d; /^CADDYFILE=/d; /^CADDY_BIN=/d; /^CADDY_ADMIN_URL=/d' "$ENV_FILE"
-printf 'CADDY_MANAGER_DATA=%s\nCADDY_MANAGER_CERT_STORAGE=%s\nCADDY_MANAGER_LEGACY_DATA=%s\n' "$APP_DIR" "$storage" "$LEGACY_DATA_DIR" >> "$ENV_FILE"
+sed -i '/^CADDYGO_DATA=/d; /^CADDYGO_CERT_STORAGE=/d; /^CADDYGO_LEGACY_DATA=/d; /^CADDY_MANAGER_DATA=/d; /^CADDY_MANAGER_CERT_STORAGE=/d; /^CADDY_MANAGER_LEGACY_DATA=/d; /^CADDYFILE=/d; /^CADDY_BIN=/d; /^CADDY_ADMIN_URL=/d' "$ENV_FILE"
+printf 'CADDYGO_DATA=%s\nCADDYGO_CERT_STORAGE=%s\nCADDYGO_LEGACY_DATA=%s\n' "$APP_DIR" "$storage" "$LEGACY_DATA_DIR" >> "$ENV_FILE"
 chmod 600 "$ENV_FILE"
-python3 - "$SOURCE_DIR/deploy/caddy-manager.service" "/etc/systemd/system/$SERVICE_NAME" "$APP_DIR" "$ENV_FILE" <<'PYUNIT'
+python3 - "$SOURCE_DIR/deploy/caddygo.service" "/etc/systemd/system/$SERVICE_NAME" "$APP_DIR" "$ENV_FILE" <<'PYUNIT'
 import json
 from pathlib import Path
 import sys
@@ -242,16 +244,16 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     if '=' not in line or line.lstrip().startswith('#'):
         continue
     key, value = line.split('=', 1)
-    if key.strip() in ('CADDY_MANAGER_HOST', 'CADDY_MANAGER_PORT'):
+    if key.strip() in ('CADDYGO_HOST', 'CADDYGO_PORT', 'CADDY_MANAGER_HOST', 'CADDY_MANAGER_PORT'):
         parts = shlex.split(value)
         if parts:
             settings[key.strip()] = parts[0]
-host = settings.get('CADDY_MANAGER_HOST', '127.0.0.1')
+host = settings.get('CADDYGO_HOST', settings.get('CADDY_MANAGER_HOST', '127.0.0.1'))
 if host in ('', '0.0.0.0', '::'):
     host = '::1' if host == '::' else '127.0.0.1'
 if ':' in host:
     host = '[' + host + ']'
-port = int(settings.get('CADDY_MANAGER_PORT', '7080'))
+port = int(settings.get('CADDYGO_PORT', settings.get('CADDY_MANAGER_PORT', '7080')))
 url = f'http://{host}:{port}/api/auth/status'
 client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 for _ in range(40):
@@ -270,7 +272,7 @@ systemctl is-active --quiet "$SERVICE_NAME"
 python3 "$SOURCE_DIR/scripts/install_metadata.py" "$SOURCE_DIR" \
   --output "$APP_DIR/install-info.json" --status ready
 metadata_written=0
-echo "安装完成。首次访问面板时设置管理员账号和密码。"
+echo "CaddyGo 安装完成。首次访问面板时设置管理员账号和密码。"
 echo "安装版本：$(cat "$APP_DIR/VERSION")；来源与检查状态：$APP_DIR/install-info.json"
 echo "内置代理引擎与面板共用一个服务，已启用开机自启和异常自动重启。"
 echo "面板默认监听：http://127.0.0.1:7080"

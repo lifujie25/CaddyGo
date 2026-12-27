@@ -27,14 +27,14 @@ go version
 bash scripts/dev.sh
 ```
 
-本地面板位于 <http://127.0.0.1:17080>。开发二进制、SQLite 和本地证书均保存在 `.local/data`，与生产数据隔离。开发入口启动内置代理引擎，仅在回环地址绑定代理端口。默认启用真实 DDNS 定时及手动更新，只执行已启用任务；可设置 `CADDY_MANAGER_DEV_REAL_DDNS=0` 停止真实更新。默认独立证书和明确选择 DNS 验证的 HTTPS 规则使用真实 ACME；普通自动 HTTP/TLS 规则使用本地 CA。设置 `CADDY_MANAGER_DEV_REAL_CERTIFICATES=0` 可切换为完全本地 CA。公网端口检测仅在用户点击后发起。自动化测试仍可使用 CADDY_MANAGER_SKIP_CADDY=1 完全跳过引擎。
+本地面板位于 <http://127.0.0.1:17080>。开发二进制、SQLite 和本地证书均保存在 `.local/data`，与生产数据隔离。开发入口启动内置代理引擎，仅在回环地址绑定代理端口。默认启用真实 DDNS 定时及手动更新，只执行已启用任务；可设置 `CADDYGO_DEV_REAL_DDNS=0` 停止真实更新。默认独立证书和明确选择 DNS 验证的 HTTPS 规则使用真实 ACME；普通自动 HTTP/TLS 规则使用本地 CA。设置 `CADDYGO_DEV_REAL_CERTIFICATES=0` 可切换为完全本地 CA。公网端口检测仅在用户点击后发起。自动化测试仍可使用 CADDYGO_SKIP_CADDY=1 完全跳过引擎。
 
-端口可通过 `CADDY_MANAGER_DEV_PORT` 修改。停止程序后再备份或更换开发数据。
+端口可通过 `CADDYGO_DEV_PORT` 修改。停止程序后再备份或更换开发数据。
 
 构建单个可执行文件：
 
 ```bash
-CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o .local/data/caddy-manager .
+CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o .local/data/caddygo .
 ```
 
 生产环境配置与内置 DNS 模块见 [使用说明](USAGE.md)。

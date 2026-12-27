@@ -62,8 +62,17 @@ type manager struct {
 	proxyGeneration                            uint64
 }
 
+// CaddyGo settings take precedence, while existing CADDY_MANAGER_* settings
+// remain readable for installations upgrading from older versions.
+func configValue(name string) string {
+	if value, ok := os.LookupEnv("CADDYGO_" + name); ok {
+		return value
+	}
+	return os.Getenv("CADDY_MANAGER_" + name)
+}
+
 func env(name, fallback string) string {
-	if value := os.Getenv(name); value != "" {
+	if value := configValue(name); value != "" {
 		return value
 	}
 	return fallback
@@ -98,18 +107,18 @@ func decode(r io.Reader, value any) error {
 }
 
 func newManager(data string) (*manager, error) {
-	trustedProxies, err := parseTrustedProxies(os.Getenv("CADDY_MANAGER_TRUSTED_PROXIES"))
+	trustedProxies, err := parseTrustedProxies(configValue("TRUSTED_PROXIES"))
 	if err != nil {
 		return nil, err
 	}
 	m := &manager{
 		trustedProxies: trustedProxies,
 		data:           data,
-		certStorage:    env("CADDY_MANAGER_CERT_STORAGE", filepath.Join(data, "certificates")), panelPort: env("CADDY_MANAGER_PORT", "7080"),
-		loadEngine: loadEmbedded, preview: os.Getenv("CADDY_MANAGER_PREVIEW") == "1",
-		realCertificates: os.Getenv("CADDY_MANAGER_REAL_CERTIFICATES") == "1",
-		realDDNS:         os.Getenv("CADDY_MANAGER_REAL_DDNS") == "1",
-		skip:             os.Getenv("CADDY_MANAGER_SKIP_CADDY") == "1", secureCookie: os.Getenv("CADDY_MANAGER_SECURE_COOKIE") == "1",
+		certStorage:    env("CERT_STORAGE", filepath.Join(data, "certificates")), panelPort: env("PORT", "7080"),
+		loadEngine: loadEmbedded, preview: configValue("PREVIEW") == "1",
+		realCertificates: configValue("REAL_CERTIFICATES") == "1",
+		realDDNS:         configValue("REAL_DDNS") == "1",
+		skip:             configValue("SKIP_CADDY") == "1", secureCookie: configValue("SECURE_COOKIE") == "1",
 		portChecks: make(map[int]map[string]portCheckResult), sessions: make(map[string]time.Time), certificates: make(map[string]certificate), ddnsStatus: make(map[string]ddnsRecordResults), ddnsPending: make(map[string]bool),
 		sites: []site{}, listeners: []listener{}, jobs: []ddnsJob{}, requests: []certificateRequest{}, credentialSources: map[string]bool{}, certificateRetries: map[string]time.Time{}, certWake: make(chan struct{}, 1), ddnsWake: make(chan struct{}, 1),
 	}
@@ -122,7 +131,7 @@ func newManager(data string) (*manager, error) {
 	if err := os.Chmod(m.certStorage, 0700); err != nil {
 		return nil, err
 	}
-	legacy := env("CADDY_MANAGER_LEGACY_DATA", data)
+	legacy := env("LEGACY_DATA", data)
 	db, err := openStore(data, legacy)
 	if err != nil {
 		return nil, fmt.Errorf("数据库启动失败: %w", err)
@@ -257,7 +266,11 @@ func main() {
 }
 
 func run() error {
-	address := net.JoinHostPort(env("CADDY_MANAGER_HOST", "127.0.0.1"), env("CADDY_MANAGER_PORT", "7080"))
+	defaultHost := "127.0.0.1"
+	if configValue("CONTAINER") == "1" {
+		defaultHost = "0.0.0.0"
+	}
+	address := net.JoinHostPort(env("HOST", defaultHost), env("PORT", "7080"))
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return fmt.Errorf("管理面板监听失败: %w", err)
@@ -271,7 +284,11 @@ func run() error {
 	if resolved, e := filepath.EvalSymlinks(executable); e == nil {
 		executable = resolved
 	}
-	m, err := newManager(env("CADDY_MANAGER_DATA", filepath.Dir(executable)))
+	defaultData := filepath.Dir(executable)
+	if configValue("CONTAINER") == "1" {
+		defaultData = "/data"
+	}
+	m, err := newManager(env("DATA", defaultData))
 	if err != nil {
 		return err
 	}

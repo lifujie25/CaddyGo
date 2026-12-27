@@ -24,11 +24,11 @@ import (
 
 func testManager(t *testing.T) *manager {
 	t.Helper()
-	t.Setenv("CADDY_MANAGER_SKIP_CADDY", "1")
-	t.Setenv("CADDY_MANAGER_LEGACY_DATA", "")
-	t.Setenv("CADDY_MANAGER_CERT_STORAGE", "")
-	t.Setenv("CADDY_MANAGER_SETUP_TOKEN", "")
-	t.Setenv("CADDY_MANAGER_SECURE_COOKIE", "0")
+	t.Setenv("CADDYGO_SKIP_CADDY", "1")
+	t.Setenv("CADDYGO_LEGACY_DATA", "")
+	t.Setenv("CADDYGO_CERT_STORAGE", "")
+	t.Setenv("CADDYGO_SETUP_TOKEN", "")
+	t.Setenv("CADDYGO_SECURE_COOKIE", "0")
 	m, err := newManager(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -75,8 +75,8 @@ func TestOccupiedPanelPortReturnsFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	t.Setenv("CADDY_MANAGER_HOST", "127.0.0.1")
-	t.Setenv("CADDY_MANAGER_PORT", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port))
+	t.Setenv("CADDYGO_HOST", "127.0.0.1")
+	t.Setenv("CADDYGO_PORT", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port))
 	if err := run(); err == nil || !strings.Contains(err.Error(), "管理面板监听失败") {
 		t.Fatalf("occupied port must fail: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestTrustedClientIPConfiguration(t *testing.T) {
 			t.Fatalf("accepted %s", invalid)
 		}
 	}
-	t.Setenv("CADDY_MANAGER_TRUSTED_PROXIES", "192.0.2.4, 2001:db8::1/32")
+	t.Setenv("CADDYGO_TRUSTED_PROXIES", "192.0.2.4, 2001:db8::1/32")
 	m := testManager(t)
 	s := site{ID: "trusted-test", Domain: "test.example.net", Upstream: "127.0.0.1:8000", Protocol: "http", Enabled: true, ListenPort: 8899, ListenScheme: "http", AccessPolicyID: "test"}
 	m.accessPolicies = []accessPolicy{{ID: "test", Name: "test", Mode: "deny", Networks: []string{"203.0.113.1"}}}
@@ -98,6 +98,24 @@ func TestTrustedClientIPConfiguration(t *testing.T) {
 	}
 	if _, err := adaptEmbedded([]byte(config)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCaddyGoConfigurationCompatibility(t *testing.T) {
+	t.Setenv("CADDY_MANAGER_HOST", "192.0.2.10")
+	t.Setenv("CADDYGO_HOST", "")
+	if value := env("HOST", "127.0.0.1"); value != "127.0.0.1" {
+		t.Fatalf("explicit new setting not respected: %s", value)
+	}
+	if err := os.Unsetenv("CADDYGO_HOST"); err != nil {
+		t.Fatal(err)
+	}
+	if value := env("HOST", "127.0.0.1"); value != "192.0.2.10" {
+		t.Fatalf("legacy setting lost: %s", value)
+	}
+	t.Setenv("CADDYGO_HOST", "192.0.2.20")
+	if value := env("HOST", "127.0.0.1"); value != "192.0.2.20" {
+		t.Fatalf("new setting not preferred: %s", value)
 	}
 }
 
@@ -116,7 +134,7 @@ func TestRemoteSetupWithOptionalToken(t *testing.T) {
 	for _, required := range []string{"", "test-only-setup-token"} {
 		t.Run(fmt.Sprintf("token_required_%t", required != ""), func(t *testing.T) {
 			m := testManager(t)
-			t.Setenv("CADDY_MANAGER_SETUP_TOKEN", required)
+			t.Setenv("CADDYGO_SETUP_TOKEN", required)
 			status := requestTest(t, m, "GET", "/api/auth/status", "", nil, "")
 			var state struct {
 				SetupRequired      bool `json:"setupRequired"`
@@ -212,9 +230,9 @@ func TestManagerAPI(t *testing.T) {
 	}
 }
 func TestCorruptAuthFailsClosed(t *testing.T) {
-	t.Setenv("CADDY_MANAGER_SKIP_CADDY", "1")
-	t.Setenv("CADDY_MANAGER_LEGACY_DATA", "")
-	t.Setenv("CADDY_MANAGER_CERT_STORAGE", "")
+	t.Setenv("CADDYGO_SKIP_CADDY", "1")
+	t.Setenv("CADDYGO_LEGACY_DATA", "")
+	t.Setenv("CADDYGO_CERT_STORAGE", "")
 	data := t.TempDir()
 	if err := os.WriteFile(filepath.Join(data, "auth.json"), []byte("null"), 0600); err != nil {
 		t.Fatal(err)
@@ -224,9 +242,9 @@ func TestCorruptAuthFailsClosed(t *testing.T) {
 	}
 }
 func TestJSONMigration(t *testing.T) {
-	t.Setenv("CADDY_MANAGER_SKIP_CADDY", "1")
-	t.Setenv("CADDY_MANAGER_LEGACY_DATA", "")
-	t.Setenv("CADDY_MANAGER_CERT_STORAGE", "")
+	t.Setenv("CADDYGO_SKIP_CADDY", "1")
+	t.Setenv("CADDYGO_LEGACY_DATA", "")
+	t.Setenv("CADDYGO_CERT_STORAGE", "")
 	data := t.TempDir()
 	a := account{Username: "admin", Salt: "0123456789abcdef", Algorithm: "scrypt"}
 	a.Hash = hex.EncodeToString(a.passwordHash("fixture-password"))

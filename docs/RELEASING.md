@@ -3,8 +3,9 @@
 ## 流程概览
 
 ```text
-修改 → bash push.sh "发布说明" → 检查、版本递增、提交及推送标签
-→ GitHub Actions 验证、打包、发布 Release → 构建并验证 Docker Hub 镜像
+修改 → bash push.sh "发布说明" → 同步、检查、版本递增、推送源码
+→ GitHub Actions 检查 Caddy 稳定版、更新依赖、验证并创建标签
+→ GitHub Release 发布单文件 → 构建并验证 Docker Hub 镜像
 ```
 
 CaddyGo 从 `0.0.1` 开始独立编号，采用十进制进位，例如 `0.0.9 → 0.1.0`、`0.9.9 → 1.0.0`。新标签使用 `go-vX.Y.Z`，历史 `vX.Y.Z` 标签继续保留。每个新版本的 Git 标签指向对应提交，Release 提供独立下载附件，Docker Hub 提供同名镜像标签及 `latest`。
@@ -15,7 +16,7 @@ CaddyGo 从 `0.0.1` 开始独立编号，采用十进制进位，例如 `0.0.9 �
 bash push.sh "发布说明"
 ```
 
-脚本检查源码、递增 `VERSION`、同步 README 和 CHANGELOG、提交并推送代码及对应 Git 标签。已有发布附件和标签保留。GitHub Actions 完成验收后发布，无需本地 Docker 登录或构建。
+脚本同步云端、检查源码、递增 `VERSION`、更新 README 和 CHANGELOG，并提交源码。GitHub Actions 会检查 Caddy 版本，必要时更新 `go.mod`、`go.sum`，验证通过后创建指向最终代码的 Git 标签。已有发布附件和标签保留。GitHub Actions 完成验收后发布，无需本地 Docker 登录或构建。
 
 `Release` 工作流会：
 
@@ -28,7 +29,11 @@ bash push.sh "发布说明"
 
 ## 本机推送与 Docker Hub 发布
 
-在仓库内保存改动后运行 `bash push.sh "发布说明"`。本机仅做检查、Git 提交及标签推送。GitHub Actions 在 Linux 验收预编译安装包，公开对应 Release 后再构建 Docker Hub 多架构镜像。仓库 Actions Secret `DOCKERHUB_TOKEN` 必须是有写权限的访问令牌，默认 Docker Hub 用户 `lifj25`，可用 Repository variable `DOCKERHUB_USERNAME` 覆盖。无令牌时 Docker 发布步骤失败，GitHub Release 仍可下载；补充 Secret 后重新运行失败的 Docker job，或在 Actions 的 Docker Hub 工作流输入已发布标签手动重试。
+在仓库内保存改动后运行 `bash push.sh "发布说明"`。本机仅同步、检查、Git 提交及源码推送。GitHub Actions 在 Linux 验收预编译安装包，公开对应 Release 后再构建 Docker Hub 多架构镜像。仓库 Actions Secret `DOCKERHUB_TOKEN` 必须是有写权限的访问令牌，默认 Docker Hub 用户 `lifj25`，可用 Repository variable `DOCKERHUB_USERNAME` 覆盖。无令牌时 Docker 发布步骤失败，GitHub Release 仍可下载；补充 Secret 后重新运行失败的 Docker job，或在 Actions 的 Docker Hub 工作流输入已发布标签手动重试。
+
+## Caddy 内核自动更新
+
+每次执行 `push.sh` 触发的源码推送都会在 GitHub Actions 中先检查 Caddy 官方稳定发布，然后检查代码及创建标签。每日也会自动检测新版本。检测到较新 v2 版本后在云端更新 `go.mod` 和 `go.sum`。手动推送沿用已递增的 CaddyGo 版本号；每日检查发现更新时自动递增版本。通过检查后推送最终标签并触发完整 Release 与 Docker Hub 发布流程。日常检查没有新内核时无需发版；测试失败时保留原正式版本。系统设置会显示二进制内实际编译的 Caddy 内核版本。
 
 ## 发布附件
 
@@ -116,9 +121,9 @@ PY
 ## 安装和升级使用什么版本
 
 - 默认安装入口下载 `releases/latest/download/` 的正式附件。
-- 设置 `CADDY_MANAGER_VERSION=v1.0.1` 固定该正式版本，不会因主分支变化而安装其他代码。
+- 设置 `CADDYGO_VERSION=v1.0.1` 固定该正式版本，不会因主分支变化而安装其他代码。
 - 版本不存在、附件不全、校验失败或版本不一致时停止；没有回退 `main` 的路径。
-- `CADDY_MANAGER_REPO` 可指定另一个提供同格式正式附件的仓库地址。该配置意味着信任这个来源；SHA256 用于校验下载内容，不是独立的发行者签名。
+- `CADDYGO_REPO` 可指定另一个提供同格式正式附件的仓库地址。该配置意味着信任这个来源；SHA256 用于校验下载内容，不是独立的发行者签名。
 - 根目录入口即使在源码目录中运行，也会下载正式包。开发或恢复需要安装当前源码时，明确运行 `scripts/install.sh`；记录会区分 Git 源码、无 Git 目录和正式包。
 - 升级是主动操作，先按 [备份与恢复说明](OPERATIONS.md) 完成相应备份，随后运行所选版本安装命令。GitHub 发版不会直接修改已安装服务器。
 

@@ -464,7 +464,7 @@ func (m *manager) changeSite(w http.ResponseWriter, r *http.Request, op string) 
 func (m *manager) backup(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	w.Header().Set("Content-Disposition", `attachment; filename="caddy-manager-sites.json"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="caddygo-sites.json"`)
 	jsonResponse(w, 200, m.sites)
 }
 func (m *manager) restore(w http.ResponseWriter, r *http.Request) {
@@ -524,7 +524,7 @@ func (m *manager) caddyStatus(w http.ResponseWriter, r *http.Request) {
 	} else if !m.engineRunning {
 		message = "内置引擎异常"
 	}
-	jsonResponse(w, 200, map[string]any{"reachable": m.engineRunning, "embedded": true, "mode": mode, "realCertificates": !m.certificatePreview() && !m.skip, "realDDNS": m.ddnsEnabled(), "message": message})
+	jsonResponse(w, 200, map[string]any{"reachable": m.engineRunning, "embedded": true, "caddyVersion": embeddedCaddyVersion(), "mode": mode, "realCertificates": !m.certificatePreview() && !m.skip, "realDDNS": m.ddnsEnabled(), "message": message})
 }
 
 type certificate struct {
@@ -589,7 +589,7 @@ func (m *manager) certLoop(ctx context.Context) {
 func probe(s site, preview bool) certificate {
 	name := s.Domain
 	if strings.HasPrefix(name, "*.") {
-		name = "caddy-manager-cert-check." + name[2:]
+		name = "caddygo-cert-check." + name[2:]
 	}
 	conn, err := tls.DialWithDialer(&net.Dialer{Timeout: 4 * time.Second}, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port())), &tls.Config{ServerName: name, MinVersion: tls.VersionTLS12, InsecureSkipVerify: preview})
 	if err != nil {

@@ -39,6 +39,7 @@ logs/
 
 ddns.json
 /caddy-manager
+/caddygo
 /caddy-dns
 /bin/
 

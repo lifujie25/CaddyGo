@@ -25,7 +25,7 @@ def git(*args):
 def validate(tag):
     for name in ('install.sh', 'main.go', 'go.mod', 'go.sum', 'scripts/install.sh', 'scripts/install_metadata.py',
                  'scripts/backup.sh', 'scripts/uninstall.sh', 'public/index.html',
-                 'deploy/caddy-manager.service'):
+                 'deploy/caddygo.service'):
         if not (ROOT / name).is_file():
             raise ValueError(f'缺少发布所需文件：{name}')
     version = (ROOT / 'VERSION').read_text().strip()

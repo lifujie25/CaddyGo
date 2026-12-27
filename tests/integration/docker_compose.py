@@ -25,6 +25,7 @@ def main():
     project = 'caddy-compose-qa-' + secrets.token_hex(4)
     env = os.environ.copy()
     env.pop('CADDY_MANAGER_SETUP_TOKEN', None)
+    env.pop('CADDYGO_SETUP_TOKEN', None)
     client = None
     panel_port = None
     proxy_port = None
@@ -103,7 +104,9 @@ def main():
             assert not status['setupTokenRequired']
             assert status['version'] == args.version, status
             api('auth/setup', 'POST', {**account, 'confirmPassword': password})
-            print('PASS: public image starts and initializes without a setup token', flush=True)
+            engine = api('status')
+            assert engine['embedded'] and engine['caddyVersion'].startswith('v2.'), engine
+            print(f"PASS: public image initializes with embedded Caddy {engine['caddyVersion']}", flush=True)
             api('sites', 'POST', {'domain': 'compose.example.test', 'listenScheme': 'http',
                 'listenPort': 80, 'kind': 'redirect', 'redirectUrl': 'https://target.example.test/base',
                 'redirectCode': 302, 'preserveUri': True, 'enabled': True})

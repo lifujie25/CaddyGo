@@ -13,7 +13,7 @@ curl -fsSL https://github.com/lifujie25/CaddyGo/releases/latest/download/install
 固定安装指定版本（以下以 `go-v0.0.1` 为例，使用前确认该版本已在发布页提供附件）：
 
 ```bash
-caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyGo/releases/download/go-v0.0.1/install.sh -o "$caddy_installer" && CADDY_MANAGER_VERSION=go-v0.0.1 bash "$caddy_installer" && rm -f "$caddy_installer"
+caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyGo/releases/latest/download/install.sh -o "$caddy_installer" && CADDYGO_VERSION=go-v0.0.1 bash "$caddy_installer" && rm -f "$caddy_installer"
 ```
 
 旧 Flask 版本的源代码由历史 Git 标签保留，迁移测试直接读取对应标签。没有可用正式 Release、缺包或校验失败时，入口会明确报错停止，不会回退安装开发源码。新版本通过正式发布检查后，默认安装入口自动使用最新发布版本。
@@ -22,7 +22,7 @@ caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyGo/rel
 
 1. 下载正式发布包并核对 SHA256，安装对应 Linux 架构的CaddyGo 程序（历史版本仍使用 Flask）；
 2. 备份已有 Caddyfile 和 systemd drop-in；
-3. 安装单一 caddy-manager 服务；
+3. 安装单一 CaddyGo 服务；
 4. 内置代理引擎使用面板生成的 Caddyfile；
 5. 校验并启动单一服务，启用开机自启和异常自动重启；
 6. 写入安装版本、来源提交和安装检查状态。
@@ -41,14 +41,14 @@ caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyGo/rel
 
 每个服务商使用一组凭据。Cloudflare 使用限于目标 Zone、含 Zone Read 和 DNS Edit 的 API Token。阿里云使用具有所需 DNS 查询和记录修改权限的 RAM 子账号 AccessKey。腾讯云使用具有所需 DNSPod 查询和修改权限的 CAM 子账号 API 密钥。
 
-若启用 Cloudflare 橙云或其他上级代理，请将实际代理出口的官方 IP 网段填入 `CADDY_MANAGER_TRUSTED_PROXIES` 并重启。直接访问时无需配置；仅信任所配置代理添加的 `X-Forwarded-For`。
+若启用 Cloudflare 橙云或其他上级代理，请将实际代理出口的官方 IP 网段填入 `CADDYGO_TRUSTED_PROXIES` 并重启。直接访问时无需配置；仅信任所配置代理添加的 `X-Forwarded-For`。
 
 Go 版已经内置 Caddy 与三个 DNS 插件，安装或运行面板即可使用，无需另外编译代理引擎。
 
 在面板「DNS 服务商」页填写对应 API 凭据，凭据保存在权限为 0600 的 SQLite 数据库中，同时供 DNS-01 和 DDNS 使用。未配置时申请证书和添加 DDNS 会提示先填写。也可通过原环境变量方式设置凭据；环境变量变更后重启服务：
 
 ```bash
-sudo systemctl restart caddy-manager
+sudo systemctl restart caddygo
 ```
 
 服务商页面仅显示凭据配置状态，不回显密钥。在「证书管理」选择申请证书可直接填写 `*.example.com`，并可同时申请根域名证书；无需创建反代站点。泛域名覆盖一级子域名，根域名需要另一张证书。DDNS 只需填写完整记录域名（如 `home.example.com`）并选择 A、AAAA 或同时选择两种类型，解析区域默认按公共后缀规则推断，也可在高级设置手动填写委托子域。任务会通过 HTTPS 公网 IP 服务获取对应协议的出口地址，查询现有记录，仅在值变化时写入，或在记录不存在时创建。同域名的反代规则共享 DDNS 任务，在子规则编辑器可分别启停 IPv4（A）与 IPv6（AAAA），并同步到动态 DNS 列表。请为每个任务分配唯一记录，DNSPod 使用默认线路。多个同名同类型记录出现时任务会报告失败。DDNS 的删除操作仅移除定时任务，DNS 记录需在服务商侧维护。
@@ -66,7 +66,7 @@ curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyGo/main/compose.yaml
 docker compose up -d
 ```
 
-首次访问 `http://服务器IP:7080` 时直接设置管理员账号和密码。首次配置完成前请仅在可信网络开放管理面板，也可自行设置可选的 `CADDY_MANAGER_SETUP_TOKEN`。
+首次访问 `http://服务器IP:7080` 时直接设置管理员账号和密码。首次配置完成前请仅在可信网络开放管理面板，也可自行设置可选的 `CADDYGO_SETUP_TOKEN`。
 
 `7080` 为管理面板端口。Compose 中的 `80`（HTTP、自动 HTTPS 跳转及 HTTP-01 验证）、`443`（HTTPS）、`443/udp`（HTTP/3，可选）为反代监听端口示例，请根据面板中实际使用的监听端口增删或修改。自定义监听端口可添加对应映射，例如 `"8899:8899"`。
 
@@ -120,7 +120,7 @@ sudo ./scripts/install.sh
 
 ## 数据和配置
 
-应用默认使用二进制文件所在目录。系统服务、环境变量及 `caddy-manager.db` 沿用原名称，旧版可直接升级并读取原数据。例如一键安装的默认目录 `/opt/caddy-manager/`：
+应用默认使用二进制文件所在目录。为兼容升级，已有安装目录和 `caddy-manager.db` 继续使用。系统服务可通过 `systemctl status caddygo` 管理；CaddyGo 优先读取 `CADDYGO_*` 环境变量，兼容旧版 `CADDY_MANAGER_*`。例如一键安装的默认目录 `/opt/caddy-manager/`：
 
 ```text
 /opt/caddy-manager/
@@ -137,13 +137,13 @@ sudo ./scripts/install.sh
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `CADDY_MANAGER_HOST` | `127.0.0.1` | 面板监听地址 |
-| `CADDY_MANAGER_PORT` | `7080` | 面板监听端口 |
-| `CADDY_MANAGER_DATA` | 程序所在目录 | 面板数据目录 |
-| `CADDY_MANAGER_CERT_STORAGE` | 数据目录/certificates | 内置引擎证书存储 |
-| `CADDY_MANAGER_SECURE_COOKIE` | `0` | 面板经 HTTPS 访问时设置为 1 |
-| `CADDY_MANAGER_SETUP_TOKEN` | 空 | 可选，设置后首次配置需输入该令牌 |
-| `CADDY_MANAGER_TRUSTED_PROXIES` | 空 | 上级代理的可信 IP/CIDR（逗号或空格分隔），用于真实客户端 IP 访问控制 |
+| `CADDYGO_HOST` | `127.0.0.1` | 面板监听地址 |
+| `CADDYGO_PORT` | `7080` | 面板监听端口 |
+| `CADDYGO_DATA` | 程序所在目录 | 面板数据目录 |
+| `CADDYGO_CERT_STORAGE` | 数据目录/certificates | 内置引擎证书存储 |
+| `CADDYGO_SECURE_COOKIE` | `0` | 面板经 HTTPS 访问时设置为 1 |
+| `CADDYGO_SETUP_TOKEN` | 空 | 可选，设置后首次配置需输入该令牌 |
+| `CADDYGO_TRUSTED_PROXIES` | 空 | 上级代理的可信 IP/CIDR（逗号或空格分隔），用于真实客户端 IP 访问控制 |
 
 不要把 `caddy-manager.db`、旧版 JSON、备份文件、环境文件或私钥提交到 Git 仓库。
 
@@ -165,7 +165,7 @@ cat /opt/caddy-manager/install-info.json
 查看服务状态：
 
 ```bash
-sudo systemctl status caddy-manager
+sudo systemctl status caddygo
 ```
 
 在停止服务的维护窗口备份数据库、证书和环境配置：
@@ -197,7 +197,7 @@ go mod download
 bash scripts/dev.sh
 ```
 
-打开 <http://127.0.0.1:17080>。测试数据保存在 `.local/data/`，此入口启动内置引擎，仅监听本机回环地址，独立证书及 DNS-01 规则使用真实 ACME，DDNS 按已启用任务真实执行，按 `Ctrl+C` 停止。端口占用时可设置 `CADDY_MANAGER_DEV_PORT=17081`。
+打开 <http://127.0.0.1:17080>。测试数据保存在 `.local/data/`，此入口启动内置引擎，仅监听本机回环地址，独立证书及 DNS-01 规则使用真实 ACME，DDNS 按已启用任务真实执行，按 `Ctrl+C` 停止。端口占用时可设置 `CADDYGO_DEV_PORT=17081`。
 
 运行统一检查：
 
@@ -213,10 +213,10 @@ bash scripts/check.sh
 - 面板建议只监听本机，或通过 HTTPS、Tailscale、VPN 和 SSH 隧道访问。
 - 不要提交管理员密码、访问令牌、私钥和生产环境备份。
 - 应用配置前执行 Caddy 配置校验，重载失败恢复前一份配置。数据库和证书文件限制文件权限。
-- HTTPS 反代面板时设置 `CADDY_MANAGER_SECURE_COOKIE=1`。首次配置前仅在可信网络开放管理面板，可选设置初始化令牌。
+- HTTPS 反代面板时设置 `CADDYGO_SECURE_COOKIE=1`。首次配置前仅在可信网络开放管理面板，可选设置初始化令牌。
 - 升级须备份账号、站点、DDNS、环境和 Caddy 自身的证书存储。旧版 JSON 账号、站点和 DDNS 数据自动迁移到 SQLite，降级到 Flask 前恢复旧版匹配的备份。
 - [安全审查及验证范围](../SECURITY.md)。
 
-本地开发可使用 `CADDY_MANAGER_DEV_REAL_CERTIFICATES=1 bash scripts/dev.sh` 启用独立证书及已选择 DNS 验证的 HTTPS 规则的真实 DNS-01 签发（开发入口默认启用）。代理仍限制回环监听，DDNS 默认真实执行。需模拟测试时设置 `CADDY_MANAGER_DEV_REAL_DDNS=0`。如需模拟签发，设置 `CADDY_MANAGER_DEV_REAL_CERTIFICATES=0` 使用本地 CA。正式版本默认使用公开 ACME CA。
+本地开发可使用 `CADDYGO_DEV_REAL_CERTIFICATES=1 bash scripts/dev.sh` 启用独立证书及已选择 DNS 验证的 HTTPS 规则的真实 DNS-01 签发（开发入口默认启用）。代理仍限制回环监听，DDNS 默认真实执行。需模拟测试时设置 `CADDYGO_DEV_REAL_DDNS=0`。如需模拟签发，设置 `CADDYGO_DEV_REAL_CERTIFICATES=0` 使用本地 CA。正式版本默认使用公开 ACME CA。
 
 自动封禁按直接连接 IP 和名单规则计数，同一名单在多个监听端口或子规则之间共享状态。首次匹配访问开启固定时长窗口，达到阈值后封禁，设置响应状态码时在对应响应完成后计数。自动封禁状态保存在内存中，进程重启或更改自动封禁条件后重新计数。使用 CDN 或前置反代时，直接连接地址可能为代理节点。

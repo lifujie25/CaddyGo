@@ -4,7 +4,6 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -16,7 +15,7 @@ import (
 )
 
 const sessionTTL = 12 * time.Hour
-const sessionCookie = "caddy_manager_session"
+const sessionCookie = "caddygo_session"
 
 type account struct {
 	Username  string `json:"username"`
@@ -78,7 +77,7 @@ func (m *manager) authStatus(w http.ResponseWriter, r *http.Request) {
 	if ok && m.auth != nil {
 		username = m.auth.Username
 	}
-	jsonResponse(w, 200, map[string]any{"version": appVersion, "setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": m.auth == nil && os.Getenv("CADDY_MANAGER_SETUP_TOKEN") != ""})
+	jsonResponse(w, 200, map[string]any{"version": appVersion, "setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": m.auth == nil && configValue("SETUP_TOKEN") != ""})
 }
 
 type loginInput struct {
@@ -115,7 +114,7 @@ func (m *manager) setup(w http.ResponseWriter, r *http.Request) {
 		fail(w, 429, "操作过于频繁，请一分钟后重试")
 		return
 	}
-	if required := os.Getenv("CADDY_MANAGER_SETUP_TOKEN"); required != "" {
+	if required := configValue("SETUP_TOKEN"); required != "" {
 		if subtle.ConstantTimeCompare([]byte(in.SetupToken), []byte(required)) != 1 {
 			fail(w, 403, "初始化令牌错误")
 			return

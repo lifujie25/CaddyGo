@@ -1,0 +1,133 @@
+name: CaddyGo Prepare Release
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: Check for a newer stable Caddy release without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: caddygo-release-preparation
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[publish]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CADDY_MODULE: github.com/caddyserver/caddy/v2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check official stable Caddy release
+        id: candidate
+        run: |
+          current=$(go list -m -f '{{.Version}}' "$CADDY_MODULE")
+          latest=$(gh api repos/caddyserver/caddy/releases/latest --jq '.tag_name')
+          if [[ ! "$current" =~ ^v2\.[0-9]+\.[0-9]+$ || ! "$latest" =~ ^v2\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Expected stable Caddy v2 versions.' >&2
+            exit 1
+          fi
+          version=$(cat VERSION)
+          pending=false
+          if ! git show-ref --tags --verify --quiet "refs/tags/go-v$version"; then pending=true; fi
+          update=false
+          if [ "$current" != "$latest" ] && [ "$(printf '%s\n' "$current" "$latest" | sort -V | tail -1)" = "$latest" ]; then
+            update=true
+          fi
+          echo "Embedded Caddy: $current; official stable release: $latest; CaddyGo: $version; pending tag: $pending"
+          {
+            echo "current=$current"
+            echo "latest=$latest"
+            echo "update=$update"
+            echo "pending=$pending"
+          } >> "$GITHUB_OUTPUT"
+      - name: Prepare CaddyGo release
+        if: (github.event_name != 'workflow_dispatch' || !inputs.check_only) && (steps.candidate.outputs.pending == 'true' || (github.event_name != 'push' && steps.candidate.outputs.update == 'true'))
+        env:
+          CURRENT_CADDY: ${{ steps.candidate.outputs.current }}
+          LATEST_CADDY: ${{ steps.candidate.outputs.latest }}
+          UPDATE_CADDY: ${{ steps.candidate.outputs.update }}
+          PENDING_TAG: ${{ steps.candidate.outputs.pending }}
+        run: |
+          # Let earlier tagged release jobs finish packing before adding a newer tag.
+          previous=$(git tag --list 'go-v*' --sort=-version:refname | head -n 1)
+          if [ -n "$previous" ]; then
+            for attempt in {1..30}; do
+              status=$(gh run list --workflow release.yml --branch "$previous" --limit 1 --json status --jq '.[0].status // ""')
+              if [ -z "$status" ] || [ "$status" = completed ]; then break; fi
+              echo "Waiting for release $previous ($status)"
+              sleep 30
+            done
+            if [ -n "$status" ] && [ "$status" != completed ]; then
+              echo 'Previous release is still running.' >&2
+              exit 1
+            fi
+          fi
+          if [ "$UPDATE_CADDY" = true ]; then
+            go get "$CADDY_MODULE@$LATEST_CADDY"
+            go mod tidy
+            test "$(go list -m -f '{{.Version}}' "$CADDY_MODULE")" = "$LATEST_CADDY"
+            python3 - "$CURRENT_CADDY" "$LATEST_CADDY" "$PENDING_TAG" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          path = Path('CHANGELOG.md')
+          text = path.read_text()
+          note = f'- 内置 Caddy 内核从 {sys.argv[1]} 升级至 {sys.argv[2]}。'
+          if sys.argv[3] == 'true':
+              version = Path('VERSION').read_text().strip()
+              pattern = rf'^## {re.escape(version)} — \d{{4}}-\d{{2}}-\d{{2}}\n'
+              match = re.search(pattern, text, re.M)
+              if not match:
+                  raise SystemExit('Missing release notes for requested CaddyGo version')
+              text = text[:match.end()] + '\n' + note + '\n' + text[match.end():]
+          else:
+              header = '## 未归入新版本'
+              if header in text:
+                  text = text.replace(header, header + '\n\n' + note, 1)
+              else:
+                  position = text.index('## ')
+                  text = text[:position] + header + '\n\n' + note + '\n\n' + text[position:]
+          path.write_text(text)
+          PY
+            if [ "$PENDING_TAG" = false ]; then
+              python3 scripts/bump_version.py "chore: update embedded Caddy to $LATEST_CADDY"
+            fi
+          fi
+          version=$(cat VERSION)
+          tag="go-v$version"
+          bash scripts/check.sh
+          python3 scripts/release.py --tag "$tag" --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add go.mod go.sum VERSION README.md CHANGELOG.md
+          git diff --cached --check
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update embedded Caddy to $LATEST_CADDY ($version)"
+          fi
+          git tag -a "$tag" -m "CaddyGo $version"
+          # Reject concurrent modifications instead of rewriting development history.
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+          # GITHUB_TOKEN pushes do not trigger push workflows. Dispatch at the final tag.
+          gh workflow run release.yml --ref "$tag" --repo "$GITHUB_REPOSITORY"

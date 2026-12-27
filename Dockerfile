@@ -26,7 +26,7 @@ RUN apk add --no-cache ca-certificates tzdata \
     && adduser -S -D -H -u 65532 -G caddy caddy \
     && install -d -m 700 -o caddy -g caddy /data
 COPY --from=selected-binary --chmod=755 /out/caddygo /usr/local/bin/caddygo
-ENV CADDY_MANAGER_HOST=0.0.0.0 CADDY_MANAGER_PORT=7080 CADDY_MANAGER_DATA=/data
+ENV CADDYGO_CONTAINER=1
 VOLUME ["/data"]
 EXPOSE 7080 80 443 443/udp
 USER 65532:65532

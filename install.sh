@@ -15,8 +15,8 @@ download() {
 # Separate download checks from root/service operations for isolated tests.
 prepare_release() {
   local work_dir="$1"
-  local repo_url="${CADDY_MANAGER_REPO:-https://github.com/lifujie25/CaddyGo}"
-  local ref="${CADDY_MANAGER_VERSION:-latest}"
+  local repo_url="${CADDYGO_REPO:-${CADDY_MANAGER_REPO:-https://github.com/lifujie25/CaddyGo}}"
+  local ref="${CADDYGO_VERSION:-${CADDY_MANAGER_VERSION:-latest}}"
   local base_url archive expected actual version file
   repo_url="${repo_url%/}"
   if [[ "$ref" == latest ]]; then

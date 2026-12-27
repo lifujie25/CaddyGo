@@ -43,7 +43,7 @@ class ReleaseFlow(unittest.TestCase):
             'scripts/install.sh': '#!/bin/bash\nexit 99 # Must never execute in tests\n',
             'scripts/backup.sh': '# Fixture\n', 'scripts/uninstall.sh': '# Fixture\n',
             'public/index.html': '<html>Fixture</html>\n',
-            'deploy/caddy-manager.service': '# Fixture\n',
+            'deploy/caddygo.service': '# Fixture\n',
         }
         for name, content in files.items():
             path = self.repo / name
@@ -78,6 +78,8 @@ class ReleaseFlow(unittest.TestCase):
         log = work / 'requests.log'
         env = dict(os.environ, BOOTSTRAP=str(ROOT / 'install.sh'), WORK_DIR=str(work),
                    FIXTURE_DOWNLOADS=str(self.assets), REQUEST_LOG=str(log))
+        env.pop('CADDYGO_VERSION', None)
+        env.pop('CADDYGO_REPO', None)
         env.pop('CADDY_MANAGER_VERSION', None)
         env.pop('CADDY_MANAGER_REPO', None)
         if ref is not None:

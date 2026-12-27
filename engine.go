@@ -29,3 +29,8 @@ func adaptEmbedded(config []byte) ([]byte, error) {
 
 func loadEmbedded(config []byte, force bool) error { return caddy.Load(config, force) }
 func stopEmbedded()                                { _ = caddy.Stop() }
+
+func embeddedCaddyVersion() string {
+	version, _ := caddy.Version()
+	return version
+}

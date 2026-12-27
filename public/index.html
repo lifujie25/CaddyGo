@@ -56,7 +56,7 @@
         <button class="nav-item" data-page="settings"><svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.2 2.2m8.4 8.4 2.2 2.2m0-12.8-2.2 2.2m-8.4 8.4-2.2 2.2"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg><span>系统设置</span></button>
       </nav>
       <div class="sidebar-bottom">
-        <div class="engine-box"><span class="engine-icon"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg></span><div><strong>内置代理引擎</strong><span id="status" class="engine-state">正在连接</span></div></div>
+        <div class="engine-box"><span class="engine-icon"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg></span><div><strong id="engine-version">内置代理引擎</strong><span id="status" class="engine-state">正在连接</span></div></div>
         <button class="nav-item logout" id="logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5"/></svg><span>退出登录</span></button>
       </div>
     </aside>
@@ -120,8 +120,8 @@
 
       <section id="page-settings" class="page hidden">
         <div class="panel glass settings-panel"><div class="panel-header"><div><h2>路由规则配置</h2><p>导出站点规则 JSON，或导入已有备份。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div></div>
-        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral">内置</span></div><p class="muted" id="settings-mode"></p></div>
-        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>数据存储</h2><p>SQLite 数据库与证书存储位于程序目录</p></div><span class="tag neutral">SQLite</span></div><div class="storage-list"><span>数据库 <code>caddy-manager.db</code></span><span>管理员表 <code>administrator</code></span><span>监听端口表 <code>listeners</code></span><span>黑白名单表 <code>access_policies</code></span><span>代理及重定向规则表 <code>sites</code></span><span>DDNS 任务表 <code>ddns_jobs</code></span><span>独立证书表 <code>certificate_requests</code></span><span>DNS 凭据表 <code>dns_credentials</code></span><span>证书及 ACME 账户 <code>certificates/</code></span></div></div>
+        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral" id="settings-caddy-version">内置</span></div><p class="muted" id="settings-mode"></p></div>
+        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>数据存储</h2><p>SQLite 数据库与证书存储位于程序目录</p></div><span class="tag neutral">SQLite</span></div><div class="storage-list"><span>CaddyGo 数据库 <code>caddy-manager.db</code></span><span>管理员表 <code>administrator</code></span><span>监听端口表 <code>listeners</code></span><span>黑白名单表 <code>access_policies</code></span><span>代理及重定向规则表 <code>sites</code></span><span>DDNS 任务表 <code>ddns_jobs</code></span><span>独立证书表 <code>certificate_requests</code></span><span>DNS 凭据表 <code>dns_credentials</code></span><span>证书及 ACME 账户 <code>certificates/</code></span></div></div>
         <button class="button secondary settings-logout" id="settings-logout">退出登录</button>
       </section>
       <p id="message" class="message hidden" role="status"></p>
