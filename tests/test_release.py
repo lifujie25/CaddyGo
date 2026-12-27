@@ -170,6 +170,20 @@ prepare_release "$WORK_DIR"
         with self.assertRaisesRegex(ValueError, '更高'):
             release.build('go-v1.0.1', self.assets)
 
+    def test_bootstrap_entry_runs_from_pipeline_and_file(self):
+        bootstrap = (ROOT / 'install.sh').read_text()
+        # Isolate the real entry guard from privileged installation operations.
+        guard = bootstrap[bootstrap.rindex('\nif [['):]
+        probe = "set -u\nmain() { printf 'entry invoked\\n'; }\n" + guard
+        piped = subprocess.run(['bash'], input=probe, text=True, capture_output=True, check=True)
+        self.assertEqual(piped.stdout.strip(), 'entry invoked')
+        script = self.base / 'entry.sh'
+        script.write_text(probe)
+        direct = subprocess.check_output(['bash', str(script)], text=True)
+        self.assertEqual(direct.strip(), 'entry invoked')
+        sourced = subprocess.check_output(['bash', '-c', 'source "$1"', 'bash', str(script)], text=True)
+        self.assertEqual(sourced, '')
+
     def test_default_and_pinned_install_use_release_assets(self):
         self.build()
         for ref, route in [(None, '/releases/latest/download/'), ('v1.0.1', '/releases/download/v1.0.1/')]:

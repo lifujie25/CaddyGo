@@ -7,7 +7,7 @@
 目标环境为 Debian 12 / Ubuntu 24.04 + systemd；其他发行版需另行验证。默认安装最新正式 Release，不安装 `main` 的开发源码。请使用 root 执行：
 
 ```bash
-caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyManager-go/releases/latest/download/install.sh -o "$caddy_installer" && bash "$caddy_installer" && rm -f "$caddy_installer"
+curl -fsSL https://github.com/lifujie25/CaddyManager-go/releases/latest/download/install.sh | bash /dev/stdin
 ```
 
 固定安装指定版本（以下以 `go-v0.0.1` 为例，使用前确认该版本已在发布页提供附件）：
