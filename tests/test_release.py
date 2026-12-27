@@ -26,6 +26,7 @@ def load_script(name):
 
 release = load_script('release')
 metadata = load_script('install_metadata')
+bump_version = load_script('bump_version')
 
 
 class ReleaseFlow(unittest.TestCase):
@@ -146,6 +147,29 @@ prepare_release "$WORK_DIR"
         self.git('tag', 'v2.0.0')
         with self.assertRaisesRegex(ValueError, '更高'):
             self.build()
+
+    def test_decimal_version_increment_and_carry(self):
+        for previous, expected in [('0.0.0', '0.0.1'), ('0.0.9', '0.1.0'),
+                                   ('0.9.9', '1.0.0'), ('9.9.9', '10.0.0')]:
+            self.assertEqual(bump_version.next_version(previous), expected)
+        with patch.object(bump_version, 'ROOT', self.repo):
+            self.assertEqual(bump_version.bump('test note'), '1.0.2')
+        self.assertEqual((self.repo / 'VERSION').read_text().strip(), '1.0.2')
+        self.assertIn('当前版本：`1.0.2`', (self.repo / 'README.md').read_text())
+        self.assertIn('- Future', (self.repo / 'CHANGELOG.md').read_text())
+        release.validate('go-v1.0.2')
+
+    def test_independent_go_release_series(self):
+        self.git('tag', 'v2.0.1')
+        self.git('tag', 'go-v1.0.1')
+        release.build('go-v1.0.1', self.assets)
+        result, work, requests = self.prepare('go-v1.0.1')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('/releases/download/go-v1.0.1/', requests)
+        self.assertEqual(metadata.source_info(work / 'caddy-manager')['tag'], 'go-v1.0.1')
+        self.git('tag', 'go-v1.0.2')
+        with self.assertRaisesRegex(ValueError, '更高'):
+            release.build('go-v1.0.1', self.assets)
 
     def test_default_and_pinned_install_use_release_assets(self):
         self.build()

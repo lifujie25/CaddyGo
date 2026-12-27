@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['go-v*']
 
 permissions:
   contents: read
@@ -148,7 +148,7 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "${RELEASE_TAG#go-}" --notes-file dist/RELEASE_NOTES.md
           fi
           gh release upload "$RELEASE_TAG" dist/caddy-manager.tar.gz dist/install.sh dist/caddy-manager-linux-amd64 dist/caddy-manager-linux-arm64 dist/SHA256SUMS --clobber
           gh release edit "$RELEASE_TAG" --notes-file dist/RELEASE_NOTES.md --draft=false --latest

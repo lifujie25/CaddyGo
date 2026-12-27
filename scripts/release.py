@@ -28,8 +28,8 @@ def validate(tag):
         if not (ROOT / name).is_file():
             raise ValueError(f'缺少发布所需文件：{name}')
     version = (ROOT / 'VERSION').read_text().strip()
-    if not re.fullmatch(VERSION_RE, version) or tag != f'v{version}':
-        raise ValueError('正式标签必须为 vX.Y.Z，并与 VERSION 一致。')
+    if not re.fullmatch(VERSION_RE, version) or tag not in (f'v{version}', f'go-v{version}'):
+        raise ValueError('正式标签必须为 go-vX.Y.Z 或历史 vX.Y.Z，并与 VERSION 一致。')
     if f'当前版本：`{version}`' not in (ROOT / 'README.md').read_text():
         raise ValueError('README 的当前版本与 VERSION 不一致。')
     section = re.search(rf'^## {re.escape(version)} — (\d{{4}}-\d{{2}}-\d{{2}})\n(.*?)(?=^## |\Z)',
@@ -49,8 +49,9 @@ def build(tag, output):
     if git('rev-parse', f'refs/tags/{tag}^{{commit}}') != commit:
         raise ValueError('标签必须指向当前提交。')
     current = tuple(map(int, version.split('.')))
-    for existing in git('tag', '--list').splitlines():
-        if re.fullmatch('v' + VERSION_RE, existing) and tuple(map(int, existing[1:].split('.'))) > current:
+    prefix = tag[:-len(version)]
+    for existing in git('tag', '--list', f'{prefix}*').splitlines():
+        if re.fullmatch(re.escape(prefix) + VERSION_RE, existing) and tuple(map(int, existing[len(prefix):].split('.'))) > current:
             raise ValueError('已有更高的正式版本标签，不能将旧版本重新作为新版本发布。')
     archive = subprocess.check_output(['git', '-C', str(ROOT), 'archive', '--format=tar',
                                        '--prefix=caddy-manager/', commit])

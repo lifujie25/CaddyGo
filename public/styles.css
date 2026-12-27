@@ -497,3 +497,6 @@ dialog.liquid-host {position:fixed;inset:0;margin:auto;overflow-y:auto;overflow-
   .button.primary {border-radius:12px;}
   .auth-card {padding-inline:clamp(17px,6vw,27px);}
 }
+
+.auth-visual .app-version {color:#fff;opacity:.9;}
+.app-version {font-variant-numeric:tabular-nums;}

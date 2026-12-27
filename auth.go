@@ -78,7 +78,7 @@ func (m *manager) authStatus(w http.ResponseWriter, r *http.Request) {
 	if ok && m.auth != nil {
 		username = m.auth.Username
 	}
-	jsonResponse(w, 200, map[string]any{"setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": m.auth == nil && os.Getenv("CADDY_MANAGER_SETUP_TOKEN") != ""})
+	jsonResponse(w, 200, map[string]any{"version": appVersion, "setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": m.auth == nil && os.Getenv("CADDY_MANAGER_SETUP_TOKEN") != ""})
 }
 
 type loginInput struct {

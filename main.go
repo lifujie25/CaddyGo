@@ -28,6 +28,11 @@ import (
 //go:embed public/*
 var assets embed.FS
 
+//go:embed VERSION
+var embeddedVersion string
+
+var appVersion = strings.TrimSpace(embeddedVersion)
+
 type manager struct {
 	mu, ddnsMu                                 sync.Mutex
 	data, certStorage, panelPort               string

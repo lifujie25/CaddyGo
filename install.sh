@@ -21,10 +21,10 @@ prepare_release() {
   repo_url="${repo_url%/}"
   if [[ "$ref" == latest ]]; then
     base_url="$repo_url/releases/latest/download"
-  elif [[ "$ref" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  elif [[ "$ref" =~ ^(go-)?v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     base_url="$repo_url/releases/download/$ref"
   else
-    echo "版本必须为 latest 或正式标签（例如 v2.0.1）；开发源码请使用 scripts/install.sh。" >&2
+    echo "版本必须为 latest 或正式标签（例如 go-v0.0.1）；开发源码请使用 scripts/install.sh。" >&2
     return 1
   fi
   archive="$work_dir/caddy-manager.tar.gz"
@@ -78,7 +78,7 @@ prepare_release() {
   fi
   version="$(cat "$work_dir/caddy-manager/VERSION")"
   if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || \
-     [[ "$ref" != latest && "$ref" != "v$version" ]]; then
+     [[ "$ref" != latest && "$ref" != "v$version" && "$ref" != "go-v$version" ]]; then
     echo "发布包版本与请求不一致。" >&2
     return 1
   fi

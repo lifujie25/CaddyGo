@@ -1,4 +1,4 @@
-const CACHE = 'caddy-manager-v17';
+const CACHE = 'caddy-manager-v18';
 const SHELL = ['/', '/styles.css', '/app.js', '/liquid-glass/glass.js', '/icon-192.png?v=2', '/icon-512.png?v=2', '/favicon.ico?v=2', '/manifest.webmanifest'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));

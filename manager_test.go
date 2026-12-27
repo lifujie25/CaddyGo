@@ -101,6 +101,17 @@ func TestTrustedClientIPConfiguration(t *testing.T) {
 	}
 }
 
+func TestEmbeddedVersion(t *testing.T) {
+	m := testManager(t)
+	status := requestTest(t, m, "GET", "/api/auth/status", "", nil, "")
+	var state struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(status.Body.Bytes(), &state); err != nil || state.Version != appVersion || state.Version == "" {
+		t.Fatalf("unexpected application version: %s", status.Body)
+	}
+}
+
 func TestRemoteSetupWithOptionalToken(t *testing.T) {
 	for _, required := range []string{"", "test-only-setup-token"} {
 		t.Run(fmt.Sprintf("token_required_%t", required != ""), func(t *testing.T) {

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', required=True)
+    parser.add_argument('--version', required=True)
     parser.add_argument('--platform', default='linux/amd64', choices=('linux/amd64', 'linux/arm64'))
     args = parser.parse_args()
     password = secrets.token_urlsafe(24)
@@ -77,7 +78,9 @@ def main():
             expected_machine = {'linux/amd64': 'x86_64', 'linux/arm64': 'aarch64'}[args.platform]
             assert machine == expected_machine, machine
             print(f'PASS: running container architecture is {machine}', flush=True)
-            assert not api('auth/status')['setupTokenRequired']
+            status = api('auth/status')
+            assert not status['setupTokenRequired']
+            assert status['version'] == args.version, status
             api('auth/setup', 'POST', {**account, 'confirmPassword': password})
             print('PASS: public image starts and initializes without a setup token', flush=True)
             api('sites', 'POST', {'domain': 'compose.example.test', 'listenScheme': 'http',

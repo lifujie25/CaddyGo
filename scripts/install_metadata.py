@@ -19,7 +19,7 @@ def source_info(source):
     release = source / 'release.json'
     if release.exists():
         info = json.loads(release.read_text())
-        if (not isinstance(info, dict) or info.get('version') != version or info.get('tag') != f'v{version}' or
+        if (not isinstance(info, dict) or info.get('version') != version or info.get('tag') not in (f'v{version}', f'go-v{version}') or
                 not re.fullmatch(r'[a-f0-9]{40}', str(info.get('commit', '')))):
             raise ValueError('发布元数据与版本不一致。')
         return {'version': version, 'tag': info['tag'], 'commit': info['commit'],

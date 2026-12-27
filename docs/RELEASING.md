@@ -3,56 +3,19 @@
 ## 流程概览
 
 ```text
-日常：修改 → 必要检查 → 保存到 GitHub
-需要给使用者更新时：准备版本号和更新说明 → 检查 → 发布版本
+修改 → bash push.sh "发布说明" → 检查、版本递增、提交及推送标签
+→ GitHub Actions 验证、打包、发布 Release → 构建并验证 Docker Hub 镜像
 ```
 
-普通代码推送不发版。**推送正式版本标签会自动发布到 GitHub**，只在本次任务明确包含正式发版时执行。发布工作流不连接服务器、不执行部署。
+Go 版从 `0.0.1` 开始独立编号，采用十进制进位，例如 `0.0.9 → 0.1.0`、`0.9.9 → 1.0.0`。新标签使用 `go-vX.Y.Z`，历史 `vX.Y.Z` 标签继续保留。每个新版本的 Git 标签指向对应提交，Release 提供独立下载附件，Docker Hub 提供同名镜像标签及 `latest`。
 
-日常可直接提交到 `main`，分支和 PR 都是可选工具。基础自动检查提供反馈，主分支只保留防强制覆盖和防删除。完整 Linux 检查按需运行，发版时自动执行。
-
-发布当前只支持递增的稳定版本 `vX.Y.Z`，不支持预发布、自动降级或将旧版本重新设为最新。已经发布的标签和附件不修改；修复通过新版本发布。
-
-## 哪些文件负责什么
-
-| 文件 | 职责 |
-| --- | --- |
-| `.github/workflows/checks.yml` | 普通分支推送和 PR 检查 |
-| `.github/workflows/release.yml` | 正式标签触发检查、打包和 Release 发布 |
-| `scripts/release.py` | 核对版本、生成源码包、安装入口和 SHA256 清单 |
-| `install.sh` | 下载正式附件，校验后再调用包内的安装脚本 |
-| `scripts/install.sh` | Debian/Ubuntu 系统安装与服务检查 |
-| `scripts/install_metadata.py` | 读取包或源码身份，保存安装状态 |
-
-## 准备一个版本
-
-以下用 `v2.0.1` 举例。后续发布新版本时更新版本号：
-
-1. 将 `VERSION` 和 README 的“当前版本”同步为 `1.0.2`。
-2. 将本次内容从 CHANGELOG 的“未归入新版本”移到 `## 1.0.2 — YYYY-MM-DD`，使用实际发布日期，并保留历史版本说明。
-3. 完成与改动有关的验收。修改安装、服务或 Caddy 行为时，另外在隔离 Debian/Ubuntu 环境验证；单元测试不能代替系统安装验收。
-4. 运行：
-
-   ```bash
-   bash scripts/check.sh
-   python3 scripts/release.py --tag v2.0.1 --check
-   ```
-
-5. 检查差异，将本次修改保存并推送到 `main`。如果主动使用了分支，再合并；不要求必须走 PR。
-
-`--check` 仅验证版本、所需文件和更新说明，不生成发布包，也不表示已通过所有发布验收。
-
-## 触发发布
-
-确认发布授权、远端 `main` 对应提交及干净工作区后再执行。不要为了发版覆盖本机未提交修改。
+## 发布入口
 
 ```bash
-git switch main
-git pull --ff-only
-git status --short
-git tag -a v2.0.1 -m "Caddy Manager Go 2.0.1"
-git push origin v2.0.1
+bash push.sh "发布说明"
 ```
+
+脚本检查源码、递增 `VERSION`、同步 README 和 CHANGELOG、提交并推送代码及对应 Git 标签。已有发布附件和标签保留。GitHub Actions 完成验收后发布，无需本地 Docker 登录或构建。
 
 `Release` 工作流会：
 
@@ -65,7 +28,7 @@ git push origin v2.0.1
 
 ## 本机推送与 Docker Hub 发布
 
-在仓库内保存改动后运行 `bash push.sh --release "发布说明"`。本机仅做检查、Git 提交及标签推送。GitHub Actions 在 Linux 验收预编译安装包，公开对应 Release 后再构建 Docker Hub 多架构镜像。仓库 Actions Secret `DOCKERHUB_TOKEN` 必须是有写权限的访问令牌，默认 Docker Hub 用户 `lifj25`，可用 Repository variable `DOCKERHUB_USERNAME` 覆盖。无令牌时 Docker 发布步骤失败，GitHub Release 仍可下载；补充 Secret 后重新运行失败的 Docker job，或在 Actions 的 Docker Hub 工作流输入已发布标签手动重试。
+在仓库内保存改动后运行 `bash push.sh "发布说明"`。本机仅做检查、Git 提交及标签推送。GitHub Actions 在 Linux 验收预编译安装包，公开对应 Release 后再构建 Docker Hub 多架构镜像。仓库 Actions Secret `DOCKERHUB_TOKEN` 必须是有写权限的访问令牌，默认 Docker Hub 用户 `lifj25`，可用 Repository variable `DOCKERHUB_USERNAME` 覆盖。无令牌时 Docker 发布步骤失败，GitHub Release 仍可下载；补充 Secret 后重新运行失败的 Docker job，或在 Actions 的 Docker Hub 工作流输入已发布标签手动重试。
 
 ## 发布附件
 
@@ -81,7 +44,7 @@ GitHub 自带的 “Source code” 下载和上述安装包不同，自动生成
 本地也可从干净的已打标签提交生成同样附件：
 
 ```bash
-python3 scripts/release.py --tag v2.0.1
+python3 scripts/release.py --tag go-v0.0.1
 ```
 
 输出在 `dist/`，不会提交到 Git。相同提交和工具链重复打包应得到相同校验值。打包只读取 Git 已跟踪内容，因此应在提交前确认没有误纳入凭据或数据；忽略的 `.venv/`、`.local/` 和 `dist/` 不会进入包。
@@ -94,12 +57,12 @@ python3 scripts/release.py --tag v2.0.1
 2. 对实际下载的包运行两种发行版的 `--package` 检查，覆盖新安装、旧版升级、账号/站点/环境/本地证书保留、服务重启、备份数据恢复和卸载保留数据。
 3. 在隔离环境另做程序版本回滚演练，按下文核对；现有 `--package` 检查不包含这一步。
 
-以下命令在仓库目录运行，以已公开的本次标签 `v2.0.1` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
+以下命令在仓库目录运行，以已公开的本次标签 `go-v0.0.1` 为例；替换为实际发布标签。仅用于下载和一次性容器验证，不在宿主机执行安装脚本：
 
 ```bash
 (
   set -euo pipefail
-  caddy_release_tag=v2.0.1
+  caddy_release_tag=go-v0.0.1
   caddy_release_repo=https://github.com/lifujie25/CaddyManager-go
   caddy_release_dir="$(mktemp -d)"
   trap 'rm -rf -- "$caddy_release_dir"' EXIT
