@@ -37,7 +37,7 @@ bash scripts/dev.sh
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o .local/data/caddy-manager .
 ```
 
-生产环境配置与内置 DNS 模块见 [README](../README.md)。
+生产环境配置与内置 DNS 模块见 [使用说明](USAGE.md)。
 
 ## 统一检查
 
