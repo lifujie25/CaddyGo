@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', required=True)
+    parser.add_argument('--platform', default='linux/amd64', choices=('linux/amd64', 'linux/arm64'))
     args = parser.parse_args()
     token = secrets.token_urlsafe(32)
     password = secrets.token_urlsafe(24)
@@ -58,7 +59,7 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix='caddy-compose-') as tmp:
         override = Path(tmp) / 'override.yaml'
-        override.write_text(json.dumps({'services': {'caddy-manager-go': {'image': args.image}}}))
+        override.write_text(json.dumps({'services': {'caddy-manager-go': {'image': args.image, 'platform': args.platform}}}))
         command = ['docker', 'compose', '-p', project, '-f', str(ROOT / 'compose.yaml'), '-f', str(override)]
 
         def compose(*arguments, check=True):
@@ -69,6 +70,9 @@ def main():
             compose('config', '--quiet')
             compose('pull')
             compose('up', '-d')
+            architecture = subprocess.check_output(['docker', 'image', 'inspect', '--format', '{{.Architecture}}', args.image], text=True).strip()
+            assert architecture == args.platform.split('/')[1], architecture
+            print(f'PASS: running image architecture is {architecture}', flush=True)
             client = new_client()
             wait_ready(True)
             api('auth/setup', 'POST', {**account, 'confirmPassword': password, 'setupToken': token})
