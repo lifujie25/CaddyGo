@@ -20,7 +20,7 @@ cd ..
 - `ddns.go` DNS 提供商、DDNS 任务和公网 IP 检测。
 - `public/` 静态前端。
 - `scripts/` 本地启动、统一检查、Linux 安装、构建内置代理的单一二进制及发布工具。
-- 原版 Flask 源码用于对照历史行为，生产服务和开发入口运行 Go。
+- 历史 Flask 代码保留在 `v1.0.0` 等标签中，升级验收直接从标签读取。
 
 ```bash
 go version

@@ -44,7 +44,6 @@ class ReleaseFlow(unittest.TestCase):
             'scripts/backup.sh': '# Fixture\n', 'scripts/uninstall.sh': '# Fixture\n',
             'public/index.html': '<html>Fixture</html>\n',
             'deploy/caddy-manager.service': '# Fixture\n',
-            'requirements-flask.txt': 'Flask>=2.2,<4\n',
         }
         for name, content in files.items():
             path = self.repo / name

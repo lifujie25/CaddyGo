@@ -16,7 +16,7 @@ caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyManage
 caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyManager-go/releases/download/go-v0.0.1/install.sh -o "$caddy_installer" && CADDY_MANAGER_VERSION=go-v0.0.1 bash "$caddy_installer" && rm -f "$caddy_installer"
 ```
 
-旧 Flask 版本的源代码保留用于历史数据迁移测试。没有可用正式 Release、缺包或校验失败时，入口会明确报错停止，不会回退安装开发源码。新版本通过正式发布检查后，默认安装入口自动使用最新发布版本。
+旧 Flask 版本的源代码由历史 Git 标签保留，迁移测试直接读取对应标签。没有可用正式 Release、缺包或校验失败时，入口会明确报错停止，不会回退安装开发源码。新版本通过正式发布检查后，默认安装入口自动使用最新发布版本。
 
 安装脚本会：
 
