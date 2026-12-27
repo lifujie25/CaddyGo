@@ -3,12 +3,12 @@ services:
     image: lifj25/caddy-manager-go:latest
     restart: unless-stopped
     ports:
-      - "7080:7080"
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    environment:
-      CADDY_MANAGER_SETUP_TOKEN: "${CADDY_MANAGER_SETUP_TOKEN:?Set a strong random setup token}"
+      - "7080:7080" # 管理面板端口
+      # 反向代理监听端口示例，按面板中的实际监听端口增删或修改
+      - "80:80" # HTTP（含自动 HTTPS 跳转及 HTTP-01 验证）
+      - "443:443" # HTTPS
+      - "443:443/udp" # HTTP/3（可选）
+      # - "8899:8899" # 自定义反代监听端口示例
     volumes:
       - caddy-manager-data:/data
 

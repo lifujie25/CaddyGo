@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/subtle"
 	"encoding/hex"
-	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -79,7 +78,7 @@ func (m *manager) authStatus(w http.ResponseWriter, r *http.Request) {
 	if ok && m.auth != nil {
 		username = m.auth.Username
 	}
-	jsonResponse(w, 200, map[string]any{"setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": os.Getenv("CADDY_MANAGER_SETUP_TOKEN") != ""})
+	jsonResponse(w, 200, map[string]any{"setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": m.auth == nil && os.Getenv("CADDY_MANAGER_SETUP_TOKEN") != ""})
 }
 
 type loginInput struct {
@@ -119,12 +118,6 @@ func (m *manager) setup(w http.ResponseWriter, r *http.Request) {
 	if required := os.Getenv("CADDY_MANAGER_SETUP_TOKEN"); required != "" {
 		if subtle.ConstantTimeCompare([]byte(in.SetupToken), []byte(required)) != 1 {
 			fail(w, 403, "初始化令牌错误")
-			return
-		}
-	} else {
-		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		if !net.ParseIP(host).IsLoopback() || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" {
-			fail(w, 403, "首次设置请通过本机或 SSH 隧道访问，或设置初始化令牌")
 			return
 		}
 	}

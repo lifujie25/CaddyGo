@@ -19,11 +19,11 @@ def main():
     parser.add_argument('--image', required=True)
     parser.add_argument('--platform', default='linux/amd64', choices=('linux/amd64', 'linux/arm64'))
     args = parser.parse_args()
-    token = secrets.token_urlsafe(32)
     password = secrets.token_urlsafe(24)
     account = {'username': 'composeqa', 'password': password}
     project = 'caddy-compose-qa-' + secrets.token_hex(4)
-    env = {**os.environ, 'CADDY_MANAGER_SETUP_TOKEN': token}
+    env = os.environ.copy()
+    env.pop('CADDY_MANAGER_SETUP_TOKEN', None)
     client = None
 
     def new_client():
@@ -77,8 +77,9 @@ def main():
             expected_machine = {'linux/amd64': 'x86_64', 'linux/arm64': 'aarch64'}[args.platform]
             assert machine == expected_machine, machine
             print(f'PASS: running container architecture is {machine}', flush=True)
-            api('auth/setup', 'POST', {**account, 'confirmPassword': password, 'setupToken': token})
-            print('PASS: public image starts and requires setup token', flush=True)
+            assert not api('auth/status')['setupTokenRequired']
+            api('auth/setup', 'POST', {**account, 'confirmPassword': password})
+            print('PASS: public image starts and initializes without a setup token', flush=True)
             api('sites', 'POST', {'domain': 'compose.example.test', 'listenScheme': 'http',
                 'listenPort': 80, 'kind': 'redirect', 'redirectUrl': 'https://target.example.test/base',
                 'redirectCode': 302, 'preserveUri': True, 'enabled': True})

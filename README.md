@@ -4,7 +4,7 @@
 
 开发中的 Go 版将管理面板、Caddy 核心、三个 DNS 验证模块及 DDNS 全部编译到同一个可执行文件。无需单独安装 Caddy。
 
-当前版本：`2.0.1`（Caddy Manager Go 首个正式版本）
+当前版本：`2.0.2`
 
 开发中的变更见 [更新记录](CHANGELOG.md)，本地改动不代表已发布新版本。
 
@@ -103,12 +103,14 @@ Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使
 
 ```bash
 curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyManager-go/main/compose.yaml
-export CADDY_MANAGER_SETUP_TOKEN="$(openssl rand -hex 24)"
-printf '初始化令牌：%s\n' "$CADDY_MANAGER_SETUP_TOKEN"
 docker compose up -d
 ```
 
-首次访问 `http://服务器IP:7080` 时填写初始化令牌并设置管理员账号。通过可信内网、SSH 隧道或 HTTPS 访问管理面板。容器会自动重启，升级时使用同一数据卷；额外监听端口只需在 Compose 的 `ports` 中添加对应映射，例如 `"8899:8899"`。绑定宿主机目录时，该目录需允许 UID 65532 写入。
+首次访问 `http://服务器IP:7080` 时直接设置管理员账号和密码。首次配置完成前请仅在可信网络开放管理面板，也可自行设置可选的 `CADDY_MANAGER_SETUP_TOKEN`。
+
+`7080` 为管理面板端口。Compose 中的 `80`（HTTP、自动 HTTPS 跳转及 HTTP-01 验证）、`443`（HTTPS）、`443/udp`（HTTP/3，可选）为反代监听端口示例，请根据面板中实际使用的监听端口增删或修改。自定义监听端口可添加对应映射，例如 `"8899:8899"`。
+
+容器会自动重启，升级时使用同一数据卷。绑定宿主机目录时，该目录需允许 UID 65532 写入。
 
 ```bash
 docker compose pull
@@ -161,7 +163,7 @@ sudo ./scripts/install.sh
 | `CADDY_MANAGER_DATA` | 程序所在目录 | 面板数据目录 |
 | `CADDY_MANAGER_CERT_STORAGE` | 数据目录/certificates | 内置引擎证书存储 |
 | `CADDY_MANAGER_SECURE_COOKIE` | `0` | 面板经 HTTPS 访问时设置为 1 |
-| `CADDY_MANAGER_SETUP_TOKEN` | 空 | 远程首次配置时设置随机初始化令牌 |
+| `CADDY_MANAGER_SETUP_TOKEN` | 空 | 可选，设置后首次配置需输入该令牌 |
 | `CADDY_MANAGER_TRUSTED_PROXIES` | 空 | 上级代理的可信 IP/CIDR（逗号或空格分隔），用于真实客户端 IP 访问控制 |
 
 不要把 `caddy-manager.db`、旧版 JSON、备份文件、环境文件或私钥提交到 Git 仓库。
@@ -232,7 +234,7 @@ bash scripts/check.sh
 - 面板建议只监听本机，或通过 HTTPS、Tailscale、VPN 和 SSH 隧道访问。
 - 不要提交管理员密码、访问令牌、私钥和生产环境备份。
 - 应用配置前执行 Caddy 配置校验，重载失败恢复前一份配置。数据库和证书文件限制文件权限。
-- HTTPS 反代面板时设置 `CADDY_MANAGER_SECURE_COOKIE=1`。首次设置通过本机或 SSH 隧道，远程设置可使用初始化令牌。
+- HTTPS 反代面板时设置 `CADDY_MANAGER_SECURE_COOKIE=1`。首次配置前仅在可信网络开放管理面板，可选设置初始化令牌。
 - 升级须备份账号、站点、DDNS、环境和 Caddy 自身的证书存储。旧版 JSON 账号、站点和 DDNS 数据自动迁移到 SQLite，降级到 Flask 前恢复旧版匹配的备份。
 - [安全审查及验证范围](SECURITY.md)。
 

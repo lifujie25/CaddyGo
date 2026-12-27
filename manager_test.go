@@ -101,6 +101,45 @@ func TestTrustedClientIPConfiguration(t *testing.T) {
 	}
 }
 
+func TestRemoteSetupWithOptionalToken(t *testing.T) {
+	for _, required := range []string{"", "test-only-setup-token"} {
+		t.Run(fmt.Sprintf("token_required_%t", required != ""), func(t *testing.T) {
+			m := testManager(t)
+			t.Setenv("CADDY_MANAGER_SETUP_TOKEN", required)
+			status := requestTest(t, m, "GET", "/api/auth/status", "", nil, "")
+			var state struct {
+				SetupRequired      bool `json:"setupRequired"`
+				SetupTokenRequired bool `json:"setupTokenRequired"`
+			}
+			if err := json.Unmarshal(status.Body.Bytes(), &state); err != nil || !state.SetupRequired || state.SetupTokenRequired != (required != "") {
+				t.Fatalf("unexpected setup status: %s", status.Body)
+			}
+			setup := func(token string) int {
+				payload, err := json.Marshal(loginInput{Username: "admin", Password: "test-only-password", Confirm: "test-only-password", SetupToken: token})
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := httptest.NewRequest("POST", "http://192.0.2.10/api/auth/setup", strings.NewReader(string(payload)))
+				r.RemoteAddr = "192.0.2.20:54321"
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Origin", "http://192.0.2.10")
+				w := httptest.NewRecorder()
+				m.handler().ServeHTTP(w, r)
+				return w.Code
+			}
+			if required != "" && setup("") != http.StatusForbidden {
+				t.Fatal("setup accepted without required token")
+			}
+			if code := setup(required); code != http.StatusCreated {
+				t.Fatalf("remote setup failed: HTTP %d", code)
+			}
+			if code := setup(required); code != http.StatusConflict {
+				t.Fatalf("repeated setup: HTTP %d", code)
+			}
+		})
+	}
+}
+
 func TestManagerAPI(t *testing.T) {
 	m := testManager(t)
 	setup := requestTest(t, m, "POST", "/api/auth/setup", `{"username":"admin","password":"test-only-password","confirmPassword":"test-only-password"}`, nil, "http://localhost")
