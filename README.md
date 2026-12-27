@@ -19,7 +19,7 @@
 支持 Debian 12、Ubuntu 24.04。请使用 root 执行以下命令。
 
 ```bash
-curl -fsSL https://github.com/lifujie25/CaddyManager-go/releases/latest/download/install.sh | bash /dev/stdin
+curl -fsSL https://github.com/lifujie25/CaddyManager-go/releases/latest/download/install.sh | bash
 ```
 
 自动安装最新正式版本并启用开机自启。升级时执行同一条命令，保留数据库及证书。默认管理地址为 `http://127.0.0.1:7080`，首次访问设置管理员账号和密码。远程访问方式见[使用说明](docs/USAGE.md)。
