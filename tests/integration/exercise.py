@@ -155,9 +155,20 @@ def main():
         ENV.write_text(ENV.read_text() + '\nCADDY_MANAGER_QA_PRESERVE=yes\n')
         environment = ENV.read_bytes()
         install(Path('/candidate'))
-        api('auth/login', 'POST', credentials)
+        # Migration preserves the old hash until the original password is verified.
         assert snapshot() == preserved
-        preserved = snapshot()
+        api('auth/login', 'POST', credentials)
+        migrated = snapshot()
+        assert migrated[1] == preserved[1]
+        assert migrated[0][0] == preserved[0][0]
+        if preserved[0][3] != 'argon2id':
+            assert migrated[0][3] == 'argon2id'
+            assert migrated[0][1] != preserved[0][1]
+            assert migrated[0][2] != preserved[0][2]
+            passed('legacy password login upgrades the persisted hash to Argon2id')
+        else:
+            assert migrated == preserved
+        preserved = migrated
         assert 'CADDY_MANAGER_QA_PRESERVE=yes' in ENV.read_text()
         environment = ENV.read_bytes()
         assert api('status')['embedded']
