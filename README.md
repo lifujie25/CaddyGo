@@ -4,7 +4,7 @@
 
 轻量级 Caddy 反向代理管理面板，适合 NAS、家庭服务器和 VPS。Go 单文件运行，内置 Caddy 和 DNS 插件，支持桌面及移动端液态玻璃界面。
 
-当前版本：`0.0.9` · [最新版本下载](https://github.com/lifujie25/CaddyGo/releases/latest) · [Docker Hub](https://hub.docker.com/r/lifj25/caddygo)
+当前版本：`0.1.0` · [最新版本下载](https://github.com/lifujie25/CaddyGo/releases/latest) · [Docker Hub](https://hub.docker.com/r/lifj25/caddygo)
 
 ## 主要功能
 
