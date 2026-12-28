@@ -10,7 +10,4 @@ services:
       - "443:443/udp" # HTTP/3（可选）
       # - "8899:8899" # 自定义反代监听端口示例
     volumes:
-      - caddy-manager-data:/data # 沿用已有数据卷名称，方便升级
-
-volumes:
-  caddy-manager-data:
+      - ./data:/data # 左侧为宿主机目录，右侧为容器数据目录

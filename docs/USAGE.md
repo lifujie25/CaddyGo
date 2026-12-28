@@ -59,20 +59,29 @@ sudo systemctl restart caddygo
 
 ## Docker 容器
 
-Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使用正式 Release 中已经验证的二进制。容器默认以 UID/GID 65532 运行，工作数据存储在 `/data`，命名卷可直接用于升级保留数据。
+Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使用正式 Release 中已经验证的二进制。容器以 UID/GID 65532 运行，数据库和证书保存在容器内的 `/data`。
 
-推荐直接使用仓库提供的 [compose.yaml](../compose.yaml)：
+新安装可使用仓库提供的 [compose.yaml](../compose.yaml)。在普通 Linux Docker 上，启动前创建软件可写的宿主机数据目录：
 
 ```bash
 curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyGo/main/compose.yaml
+sudo install -d -m 700 -o 65532 -g 65532 ./data
 docker compose up -d
+```
+
+示例用 `./data:/data` 把 Compose 文件旁的目录挂载到容器。使用 NAS 上的目录时，可把左侧换成绝对路径，例如 `/volume1/docker/caddygo:/data`，并在该路径设置写入权限。目录映射只需写在服务的 `volumes` 下。
+
+使用 rootless Docker 或用户命名空间映射时，请在容器内为新建目录设置权限，代替上面的 `sudo install`：
+
+```bash
+docker compose run --rm --no-deps --user 0:0 --entrypoint install caddygo -d -m 700 -o 65532 -g 65532 /data
 ```
 
 首次访问 `http://服务器IP:7080` 时直接设置管理员账号和密码。首次配置完成前请仅在可信网络开放管理面板，也可自行设置可选的 `CADDYGO_SETUP_TOKEN`。
 
 `7080` 为管理面板端口。Compose 中的 `80`（HTTP、自动 HTTPS 跳转及 HTTP-01 验证）、`443`（HTTPS）、`443/udp`（HTTP/3，可选）为反代监听端口示例，请根据面板中实际使用的监听端口增删或修改。自定义监听端口可添加对应映射，例如 `"8899:8899"`。
 
-容器会自动重启，升级时使用同一数据卷。已有旧版 Compose 可直接更新旧镜像，或仅将 image 改为 `lifj25/caddygo:latest`，保留服务名、项目名和数据卷；新配置使用 `caddygo` 服务名。绑定宿主机目录时，该目录需允许 UID 65532 写入。
+更新镜像时，在同一 Compose 目录运行以下命令，继续使用原数据目录。
 
 ```bash
 docker compose pull
@@ -90,10 +99,7 @@ services:
     network_mode: host
     restart: unless-stopped
     volumes:
-      - caddy-manager-data:/data
-
-volumes:
-  caddy-manager-data:
+      - ./data:/data
 ```
 
 访问 `http://服务器IP:7080`。容器以 UID 65532 运行，监听 80、443 等特权端口需要宿主机提供对应绑定权限。确保所用端口未被其他服务占用。桥接网络的双架构部署已通过自动化验收，Host 模式的实际可用性需在目标宿主机验证。

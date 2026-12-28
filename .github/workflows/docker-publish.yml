@@ -78,16 +78,13 @@ jobs:
           version="${RELEASE_TAG#go-}"
           version="${version#v}"
           image="$DOCKERHUB_USERNAME/caddygo"
-          legacy_image="$DOCKERHUB_USERNAME/caddy-manager-go"
           {
             echo "version=$version"
             echo 'tags<<IMAGE_TAGS'
             if [[ "$RELEASE_TAG" == v* ]]; then echo "$image:$version"; fi
             echo "$image:$RELEASE_TAG"
-            echo "$legacy_image:$RELEASE_TAG"
             if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')" = "$RELEASE_TAG" ]; then
               echo "$image:latest"
-              echo "$legacy_image:latest"
             fi
             echo 'IMAGE_TAGS'
           } >> "$GITHUB_OUTPUT"

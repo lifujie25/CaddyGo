@@ -29,16 +29,19 @@ curl -fsSL https://github.com/lifujie25/CaddyGo/releases/latest/download/install
 
 ## Docker 部署
 
-支持 Linux AMD64 / ARM64。下载 [compose.yaml](compose.yaml) 并启动。
+支持 Linux AMD64 / ARM64。新安装下载 [compose.yaml](compose.yaml)，创建数据目录并启动。
 
 ```bash
 curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyGo/main/compose.yaml
+sudo install -d -m 700 -o 65532 -g 65532 ./data
 docker compose up -d
 ```
 
 访问 `http://服务器IP:7080`，首次设置管理员账号和密码。反代端口根据实际监听端口增删或修改，Linux 也支持 [Host 网络模式](docs/USAGE.md#linux-host-网络模式)。首次配置完成前，请仅在可信网络开放管理面板。
 
-升级时执行以下命令。旧版 Docker 用户可沿用现有 Compose，或仅将镜像地址改为 `lifj25/caddygo:latest`，保留原数据卷。
+示例中的 `./data:/data` 将 Compose 文件旁的 `data` 目录挂载到容器的 `/data`。也可把左侧换成宿主机绝对路径。
+
+更新镜像时，在同一目录运行：
 
 ```bash
 docker compose pull && docker compose up -d

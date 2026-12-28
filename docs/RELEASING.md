@@ -29,7 +29,7 @@ bash push.sh "发布说明"
 
 ## 本机推送与 Docker Hub 发布
 
-在仓库内保存改动后运行 `bash push.sh "发布说明"`。本机仅同步、检查、Git 提交及源码推送。GitHub Actions 在 Linux 验收预编译安装包，公开对应 Release 后再构建 Docker Hub 多架构镜像。仓库 Actions Secret `DOCKERHUB_TOKEN` 必须是有写权限的访问令牌，默认 Docker Hub 用户 `lifj25`，可用 Repository variable `DOCKERHUB_USERNAME` 覆盖。无令牌时 Docker 发布步骤失败，GitHub Release 仍可下载；补充 Secret 后重新运行失败的 Docker job，或在 Actions 的 Docker Hub 工作流输入已发布标签手动重试。
+在仓库内保存改动后运行 `bash push.sh "发布说明"`。本机仅同步、检查、Git 提交及源码推送。GitHub Actions 在 Linux 验收预编译安装包，公开对应 Release 后再将多架构镜像推送到 `lifj25/caddygo`。仓库 Actions Secret `DOCKERHUB_TOKEN` 必须是有写权限的访问令牌，可用 Repository variable `DOCKERHUB_USERNAME` 覆盖默认命名空间 `lifj25`。无令牌时 Docker 发布步骤失败，GitHub Release 仍可下载；补充 Secret 后重新运行失败的 Docker job，或在 Actions 的 Docker Hub 工作流输入已发布标签手动重试。
 
 ## Caddy 内核自动更新
 

@@ -62,19 +62,27 @@ def main():
             connection.close()
 
     with tempfile.TemporaryDirectory(prefix='caddy-compose-') as tmp:
+        test_dir = Path(tmp)
+        data_dir = test_dir / 'data'
+        data_dir.mkdir(mode=0o700)
         # Validate the actual distributed Compose file, then use ephemeral loopback
-        # host ports so other services on shared CI runners cannot block the test.
+        # ports and a disposable host directory for the running test.
         original = ['docker', 'compose', '-p', project, '-f', str(ROOT / 'compose.yaml')]
         config = json.loads(subprocess.check_output(original + ['config', '--format', 'json'],
             cwd=ROOT, env=env, text=True, timeout=30))
         service = config['services']['caddygo']
         assert {(p['target'], p.get('protocol', 'tcp')) for p in service['ports']} == {
             (7080, 'tcp'), (80, 'tcp'), (443, 'tcp'), (443, 'udp')}
+        [data_mount] = service['volumes']
+        assert data_mount['type'] == 'bind' and data_mount['target'] == '/data'
+        assert Path(data_mount['source']) == ROOT / 'data', data_mount
+        assert not config.get('volumes')
+        data_mount['source'] = str(data_dir)
         service.update(image=args.image, platform=args.platform)
         for mapping in service['ports']:
             mapping['host_ip'] = '127.0.0.1'
             mapping.pop('published', None)
-        test_config = Path(tmp) / 'compose.json'
+        test_config = test_dir / 'compose.json'
         test_config.write_text(json.dumps(config))
         command = ['docker', 'compose', '-p', project, '-f', str(test_config)]
 
@@ -87,9 +95,13 @@ def main():
             subprocess.run(command + list(arguments), cwd=ROOT, env=env, check=check, timeout=240)
 
         succeeded = False
+        mount_prepared = False
         try:
             compose('config', '--quiet')
             compose('pull')
+            compose('run', '--rm', '--no-deps', '--user', '0:0', '--entrypoint', 'install',
+                'caddygo', '-d', '-m', '700', '-o', '65532', '-g', '65532', '/data')
+            mount_prepared = True
             compose('up', '-d')
             panel_port = published_port(7080)
             proxy_port = published_port(80)
@@ -112,8 +124,8 @@ def main():
                 'redirectCode': 302, 'preserveUri': True, 'enabled': True})
             check_redirect()
             print('PASS: published web port serves configured redirect', flush=True)
-            compose('restart')
-            # Docker may assign different ephemeral host ports after restart.
+            compose('up', '-d', '--force-recreate')
+            # Docker assigns new ephemeral host ports when recreating the container.
             panel_port = published_port(7080)
             proxy_port = published_port(80)
             client = new_client()
@@ -121,12 +133,18 @@ def main():
             api('auth/login', 'POST', account)
             assert any(site['domain'] == 'compose.example.test' for site in api('sites'))
             check_redirect()
-            print('PASS: Compose restart preserves account, SQLite rules and actual routing', flush=True)
+            print('PASS: bind-mounted data survives container recreation with working routing', flush=True)
             succeeded = True
         finally:
             if not succeeded:
                 compose('logs', '--tail=100', check=False)
-            compose('down', '-v', check=False)
+            if mount_prepared:
+                # The container UID owns the private data. Empty only the test
+                # directory inside its user namespace before host-side cleanup.
+                compose('stop', check=False)
+                compose('run', '--rm', '--no-deps', '--user', '0:0', '--entrypoint', 'sh',
+                    'caddygo', '-ec', 'find /data -mindepth 1 -delete; chmod 755 /data', check=False)
+            compose('down', check=False)
 
 
 if __name__ == '__main__':
