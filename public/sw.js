@@ -1,5 +1,5 @@
-const CACHE = 'caddygo-v20';
-const SHELL = ['/', '/styles.css', '/app.js', '/liquid-glass/glass.js', '/icon-192.png?v=3', '/icon-512.png?v=3', '/favicon.ico?v=3', '/manifest.webmanifest'];
+const CACHE = 'caddygo-v26';
+const SHELL = ['/', '/styles.css', '/app.js', '/liquid-glass/glass.js', '/icon-192.png?v=4', '/icon-512.png?v=4', '/favicon.ico?v=4', '/manifest.webmanifest'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
   self.skipWaiting();

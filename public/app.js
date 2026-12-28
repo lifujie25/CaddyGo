@@ -1,4 +1,4 @@
-const state = { sites: [], listeners: [], jobs: [], providers: [], certificates: [], accessPolicies: [], accessEditing: null, realCertificates: false, realDDNS: false, certEditing: null, providerEditing: null, pendingProvider: null, editing: null, editorListener: null, redirectEditing: null, jobEditing: null, groupEditing: null, siteDDNSDomain: null, siteDDNSInitial: null, banPolicy: null, portCheckGroup: null, portCheckRunning: false, page:'overview', collapsed: new Set(), setupTokenRequired:false, mode:'' };
+const state = { sites: [], listeners: [], jobs: [], providers: [], certificates: [], accessPolicies: [], accessEditing: null, realCertificates: false, realDDNS: false, certEditing: null, providerEditing: null, pendingProvider: null, editing: null, editorListener: null, redirectEditing: null, jobEditing: null, groupEditing: null, siteDDNSDomain: null, siteDDNSInitial: null, banPolicy: null, portCheckGroup: null, portCheckRunning: false, page:'overview', collapsed: new Set(), setupTokenRequired:false, username:'', mode:'' };
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
 const providerLabels = {cloudflare:'Cloudflare',alidns:'阿里云',tencentcloud:'腾讯云 DNSPod'};
@@ -10,7 +10,7 @@ const pageInfo = {
   ddns:['动态 DNS','保持域名解析与当前公网 IP 同步。'],
   providers:['DNS 服务商','统一查看证书验证与 DDNS 所用的 API 凭据。'],
   access:['黑白名单','配置可复用的 IP 地址及网段访问控制。'],
-  settings:['系统设置','管理配置备份及内置代理引擎。'],
+  settings:['系统设置','管理管理员账号、配置备份及内置代理引擎。'],
 };
 const icons = {
   edit:'<svg viewBox="0 0 24 24"><path d="m4 16-1 5 5-1L20 8l-4-4L4 16Zm10-10 4 4"/></svg>',
@@ -29,7 +29,17 @@ async function request(url,options={}){
   if(!response.ok){const error=new Error(data.error||`请求失败（${response.status}）`);error.status=response.status;throw error;}
   return data;
 }
+const mobileNav = matchMedia('(max-width: 650px)');
+function setMobileMenu(open, restoreFocus=false){
+  open=mobileNav.matches&&open;
+  $('app').classList.toggle('nav-open',open);
+  $('mobile-menu-toggle').setAttribute('aria-expanded',String(open));
+  $('sidebar').inert=mobileNav.matches&&!open;
+  if(open)$('sidebar').querySelector('.nav-item.active')?.focus();
+  else if(restoreFocus&&mobileNav.matches)$('mobile-menu-toggle').focus();
+}
 function setPage(page){
+  setMobileMenu(false);
   if(!pageInfo[page])page='overview';
   state.page=page;
   document.querySelectorAll('.page').forEach(node=>node.classList.toggle('hidden',node.id!==`page-${page}`));
@@ -42,6 +52,10 @@ function setPage(page){
   window.scrollTo({top:0,behavior:'instant'});
 }
 function showAuth(mode,error=''){
+  setMobileMenu(false);
+  if($('account-editor').open)$('account-editor').close();
+  if($('sensitive-editor').open)$('sensitive-editor').close();
+  state.username='';
   $('auth-screen').classList.remove('hidden');$('app').classList.add('hidden');
   const setup=mode==='setup';
   $('auth-title').textContent=setup?'创建管理员账号':'欢迎回来';
@@ -54,6 +68,8 @@ function showAuth(mode,error=''){
   $('auth-error').textContent=error;
 }
 function showApp(){
+  if($('auth-screen').contains(document.activeElement))document.activeElement.blur();
+  $('admin-account-name').textContent=state.username||'—';
   $('auth-screen').classList.add('hidden');$('app').classList.remove('hidden');
   setPage(location.hash.slice(1)||'overview');
 }
@@ -64,7 +80,8 @@ async function authSubmit(event){
   if(setup){body.confirmPassword=$('auth-confirm').value;body.setupToken=$('setup-token').value;}
   $('auth-submit').disabled=true;$('auth-error').textContent='';
   try{
-    await request(setup?'/api/auth/setup':'/api/auth/login',{method:'POST',body:JSON.stringify(body)});
+    const account=await request(setup?'/api/auth/setup':'/api/auth/login',{method:'POST',body:JSON.stringify(body)});
+    state.username=account.username||'';
     $('auth-form').reset();$('auth-password').type='password';showApp();await refresh();
   }catch(error){$('auth-error').textContent=error.message;}
   finally{$('auth-submit').disabled=false;}
@@ -73,6 +90,7 @@ async function boot(){
   try{
     const status=await request('/api/auth/status');
     state.setupTokenRequired=status.setupTokenRequired;
+    state.username=status.username||'';
     if(status.version){
       document.querySelectorAll('.app-version').forEach(node=>node.textContent=`v${status.version}`);
       document.querySelectorAll('.brand').forEach(node=>node.title=`CaddyGo v${status.version}`);
@@ -199,7 +217,7 @@ function renderSites(){
 function portCheckLabel(result,compact=false){
   const checkedAt=new Date(result.checkedAt);
   const expired=checkedAt.getFullYear()>1&&Date.now()-checkedAt.getTime()>15*60*1000;
-  const label=expired?'已过期':result.state==='reachable'?'可达':result.state==='unreachable'?'未连通':'未确认';
+  const label=expired?'已过期':result.state==='reachable'?'已开放':result.state==='unreachable'?'未开放':result.state==='unavailable'?'检测不可用':'结果不完整';
   const kind=expired?'off':result.state==='reachable'?'':result.state==='unreachable'?'error':'warning';
   return tag((compact?(result.family==='ipv6'?'IPv6 ':'IPv4 '):'')+label,kind);
 }
@@ -208,7 +226,7 @@ function renderPortCheck(result){
   box.replaceChildren();
   if(!result){box.innerHTML='<p class="muted">尚未检测，选择地址类型后开始。</p>';return;}
   const when=result.checkedAt&&new Date(result.checkedAt).getFullYear()>1?new Date(result.checkedAt).toLocaleString('zh-CN'):'';
-  box.innerHTML=`<div class="probe-result-head">${portCheckLabel(result)}${when?`<small>${esc(when)}</small>`:''}</div><p>${esc(result.message)}</p>${result.address?`<code>${esc(result.address)}</code>`:''}${result.total?`<small>${result.reachable} 个成功 · ${result.failed} 个失败 · ${result.total-result.reachable-result.failed} 个未完成</small>`:''}`;
+  box.innerHTML=`<div class="probe-result-head">${portCheckLabel(result)}${when?`<small>${esc(when)}</small>`:''}</div><p>${esc(result.message)}</p>${result.address?`<code>${esc(result.address)}</code>`:''}${result.total?`<small>${result.reachable} 个已连接 · ${result.failed} 个未连通 · ${result.total-result.reachable-result.failed} 个未完成</small>`:''}`;
 }
 function openPortCheck(group){
   if(state.portCheckRunning){message('已有公网检测正在进行，请稍候。');return;}
@@ -471,7 +489,12 @@ $('ddns-form').onsubmit=async event=>{
     $('ddns-editor').close();navigate('ddns');message('DDNS 任务已保存');await refresh();
   }catch(error){$('ddns-error').textContent=error.message;}finally{$('ddns-save').disabled=false;}
 };
-document.querySelectorAll('[data-page],[data-jump]').forEach(button=>button.onclick=()=>navigate(button.dataset.page||button.dataset.jump));
+document.querySelectorAll('[data-page],[data-jump]').forEach(button=>button.onclick=()=>{const fromMenu=mobileNav.matches&&button.hasAttribute('data-page');navigate(button.dataset.page||button.dataset.jump);if(fromMenu)$('mobile-menu-toggle').focus();});
+$('mobile-menu-toggle').onclick=()=>setMobileMenu(!$('app').classList.contains('nav-open'),true);
+$('nav-backdrop').onclick=()=>setMobileMenu(false,true);
+mobileNav.addEventListener('change',()=>setMobileMenu(false));
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('app').classList.contains('nav-open'))setMobileMenu(false,true);});
+setMobileMenu(false);
 window.addEventListener('hashchange',()=>{if(!$('app').classList.contains('hidden'))setPage(location.hash.slice(1));});
 $('add').onclick=$('empty-add').onclick=$('quick-add').onclick=()=>openGroup();
 $('quick-ddns').onclick=$('ddns-add').onclick=()=>openJob();
@@ -484,14 +507,69 @@ document.querySelectorAll('.cancel-edit').forEach(button=>button.onclick=()=>$('
 document.querySelectorAll('.group-cancel').forEach(button=>button.onclick=()=>$('group-editor').close());
 $('ddns-close').onclick=$('ddns-cancel').onclick=()=>$('ddns-editor').close();
 $('auth-form').addEventListener('submit',authSubmit);
+$('account-edit').onclick=()=>{
+  $('account-form').reset();$('account-username').value=state.username;$('account-error').textContent='';
+  $('account-editor').showModal();
+};
+document.querySelectorAll('.account-cancel').forEach(button=>button.onclick=()=>$('account-editor').close());
+$('account-editor').addEventListener('close',()=>{$('account-form').reset();$('account-error').textContent='';});
+$('account-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=$('account-save'),error=$('account-error');
+  button.disabled=true;error.textContent='';
+  const data={username:$('account-username').value.trim(),currentPassword:$('account-current-password').value,newPassword:$('account-new-password').value,confirmPassword:$('account-confirm-password').value};
+  try{
+    const account=await request('/api/account',{method:'PUT',body:JSON.stringify(data)});
+    state.username=account.username;$('admin-account-name').textContent=state.username;
+    $('account-editor').close();message('管理员账号已更新，其他登录会话已失效');
+  }catch(e){
+    if(e.status===401){showAuth('login','登录已过期，请重新登录。');return;}
+    error.textContent=e.message;
+  }finally{button.disabled=false;}
+});
 $('job-zone').oninput=()=>{state.jobZoneEdited=true;};$('job-domain').oninput=()=>{if(!state.jobZoneEdited)$('job-zone').value='';};
 $('password-toggle').onclick=()=>{const input=$('auth-password');input.type=input.type==='password'?'text':'password';$('password-toggle').setAttribute('aria-label',input.type==='text'?'隐藏密码':'显示密码');};
 $('logout').onclick=$('settings-logout').onclick=async()=>{try{await request('/api/auth/logout',{method:'POST'});showAuth('login');}catch(error){message(error.message,true);}};
-$('backup').onclick=()=>{window.location.href='/api/backup';};
+let sensitiveAction=null;
+function openSensitive(title,description,action){
+  $('sensitive-form').reset();$('sensitive-error').textContent='';
+  $('sensitive-title').textContent=title;$('sensitive-description').textContent=description;
+  sensitiveAction=action;$('sensitive-editor').showModal();
+}
+document.querySelectorAll('.sensitive-cancel').forEach(button=>button.onclick=()=>$('sensitive-editor').close());
+$('sensitive-editor').addEventListener('cancel',event=>{if($('sensitive-save').disabled)event.preventDefault();});
+$('sensitive-editor').addEventListener('close',()=>{$('sensitive-form').reset();$('sensitive-error').textContent='';sensitiveAction=null;});
+$('sensitive-form').onsubmit=async event=>{
+  event.preventDefault();const action=sensitiveAction,button=$('sensitive-save'),error=$('sensitive-error');
+  if(!action)return;button.disabled=true;error.textContent='';
+  document.querySelectorAll('.sensitive-cancel').forEach(node=>node.disabled=true);
+  try{await action($('sensitive-password').value);$('sensitive-editor').close();}
+  catch(e){if(e.status===401){showAuth('login','登录已过期，请重新登录。');return;}error.textContent=e.message;$('sensitive-password').value='';}
+  finally{button.disabled=false;document.querySelectorAll('.sensitive-cancel').forEach(node=>node.disabled=false);}
+};
+async function protectedDownload(url,password,fallback){
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({currentPassword:password})});
+  if(!response.ok){const data=await response.json().catch(()=>({}));const error=new Error(data.error||`下载失败（${response.status}）`);error.status=response.status;throw error;}
+  const filename=response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/i)?.[1]||fallback;
+  const href=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=href;link.download=filename;
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+}
+$('backup').onclick=()=>openSensitive('导出完整配置','备份包含管理员密码哈希及 DNS 凭据，请验证当前密码。',password=>protectedDownload('/api/config/export',password,'caddygo-config.json'));
 $('restore').onchange=async event=>{
   const file=event.target.files[0];if(!file)return;
-  try{await request('/api/restore',{method:'POST',body:await file.text()});message('配置已恢复并应用');await refresh();}
-  catch(error){message(error.message,true);}event.target.value='';
+  try{
+    if(file.size>16*1024*1024)throw new Error('配置文件不能超过 16 MB');
+    const body=await file.text(),backup=JSON.parse(body);
+    if(Array.isArray(backup)){
+      if(confirm('导入将覆盖现有路由规则，是否继续？')){await request('/api/restore',{method:'POST',body});message('配置已恢复并应用');await refresh();}
+      return;
+    }
+    openSensitive('导入完整配置','导入将覆盖当前所有管理配置及管理员账号，请验证当前密码。',async password=>{
+      const result=await request('/api/config/import',{method:'POST',body:JSON.stringify({...backup,currentPassword:password})});
+      if(result.username){state.username=result.username;$('admin-account-name').textContent=state.username;}
+      message('配置已恢复并应用');await refresh();
+    });
+  }catch(error){message(error.message,true);}finally{event.target.value='';}
 };
 
 function accessPolicyName(id){return state.accessPolicies.find(p=>p.id===id)?.name||'名单';}
@@ -603,7 +681,7 @@ function renderManagedCertificates(){
     card.querySelector('.switch').onclick=()=>{if(!entry.enabled&&!ensureProvider(entry.provider,null,'certs'))return;mutate(`/api/certificates/${encodeURIComponent(entry.id)}`,'PUT',{domain:entry.domain,provider:entry.provider,issuer:entry.issuer,email:entry.email||'',enabled:!entry.enabled},'证书自动管理已更新');};
     if(entry.enabled)actions.append(actionButton(c.state==='active'?'检查状态':'重试申请',()=>mutate(`/api/certificates/${encodeURIComponent(entry.id)}/retry`,'POST',undefined,'已提交证书检查')));
     actions.append(actionButton('明细',()=>openCertificateDetails(entry.domain,c,providerLabels[entry.provider])));
-    if(entry.downloadable)actions.append(actionButton('下载证书',()=>{if(confirm('下载文件包含证书私钥，请妥善保存。是否继续？'))window.location.href=`/api/certificates/${encodeURIComponent(entry.id)}/download`;}));
+    if(entry.downloadable)actions.append(actionButton('下载证书',()=>openSensitive('下载证书','下载文件包含证书私钥，请验证当前密码并妥善保管。',password=>protectedDownload(`/api/certificates/${encodeURIComponent(entry.id)}/download`,password,'certificate.zip'))));
     actions.append(iconButton('edit','编辑证书',()=>openCertificate(entry)),iconButton('delete','删除证书任务',()=>{if(confirm(`删除 ${entry.domain} 的自动证书任务？`))mutate(`/api/certificates/${encodeURIComponent(entry.id)}`,'DELETE',undefined,'证书任务已删除');},'delete'));
     list.append(card);
   });

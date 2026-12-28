@@ -45,6 +45,7 @@ type manager struct {
 	auth                                       *account
 	sessions                                   map[string]time.Time
 	loginAttempts                              int
+	loginClients                               map[string]int
 	loginWindow                                time.Time
 	sites                                      []site
 	listeners                                  []listener
@@ -52,6 +53,7 @@ type manager struct {
 	certificates                               map[string]certificate
 	requests                                   []certificateRequest
 	credentialSources                          map[string]bool
+	credentialEnvironment                      map[string]string
 	certificateRetries                         map[string]time.Time
 	ddnsStatus                                 map[string]ddnsRecordResults
 	ddnsPending                                map[string]bool
@@ -177,6 +179,7 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("POST /api/auth/setup", m.setup)
 	api.HandleFunc("POST /api/auth/login", m.login)
 	api.HandleFunc("POST /api/auth/logout", m.logout)
+	api.HandleFunc("PUT /api/account", m.updateAccount)
 	api.HandleFunc("GET /api/sites", m.listSites)
 	api.HandleFunc("POST /api/sites", m.createSite)
 	api.HandleFunc("PUT /api/sites/{id}", m.updateSite)
@@ -190,6 +193,8 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("DELETE /api/listeners/{port}", m.deleteListener)
 	api.HandleFunc("GET /api/backup", m.backup)
 	api.HandleFunc("POST /api/restore", m.restore)
+	api.HandleFunc("POST /api/config/export", m.exportConfiguration)
+	api.HandleFunc("POST /api/config/import", m.importConfiguration)
 	api.HandleFunc("POST /api/apply", m.apply)
 	api.HandleFunc("GET /api/access-policies", m.listAccessPolicies)
 	api.HandleFunc("GET /api/access-policies/{id}/bans", m.listAutoBans)
@@ -204,7 +209,7 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("PUT /api/certificates/{id}", m.updateCertificateRequest)
 	api.HandleFunc("DELETE /api/certificates/{id}", m.removeCertificateRequest)
 	api.HandleFunc("POST /api/certificates/{id}/retry", m.retryCertificateRequest)
-	api.HandleFunc("GET /api/certificates/{id}/download", m.downloadCertificateRequest)
+	api.HandleFunc("POST /api/certificates/{id}/download", m.downloadCertificateRequest)
 	api.HandleFunc("GET /api/ddns", m.listJobs)
 	api.HandleFunc("POST /api/ddns", m.createJob)
 	api.HandleFunc("PUT /api/ddns/{id}", m.updateJob)

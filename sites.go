@@ -275,9 +275,9 @@ func (m *manager) applySites(next []site, persist bool) error {
 	return m.applyProxyConfig(next, inferListeners(m.listeners, next), persist)
 }
 func (m *manager) applyProxyConfig(next []site, groups []listener, persist bool) error {
-	return m.applyProxyConfigAndJobs(next, groups, persist, nil)
+	return m.applyProxyConfigAndJobs(next, groups, persist, nil, false)
 }
-func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persist bool, jobs []ddnsJob) error {
+func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persist bool, jobs []ddnsJob, force bool) error {
 	if err := validateSites(next); err != nil {
 		return err
 	}
@@ -307,7 +307,7 @@ func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persis
 		if err != nil {
 			return fmt.Errorf("代理配置校验失败: %w", err)
 		}
-		if err = m.loadEngine(adapted, false); err != nil {
+		if err = m.loadEngine(adapted, force); err != nil {
 			return errors.New("代理配置应用失败，请检查端口占用、DNS 凭据及服务日志")
 		}
 		m.engineRunning = true
@@ -335,7 +335,7 @@ func (m *manager) commitProxyConfig(next []site, groups []listener) error {
 	return m.commitProxyConfigAndJobs(next, groups, nil)
 }
 func (m *manager) commitProxyConfigAndJobs(next []site, groups []listener, jobs []ddnsJob) error {
-	if err := m.applyProxyConfigAndJobs(next, groups, true, jobs); err != nil {
+	if err := m.applyProxyConfigAndJobs(next, groups, true, jobs, false); err != nil {
 		return err
 	}
 	old := map[string]site{}

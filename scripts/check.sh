@@ -4,6 +4,8 @@ set -Eeuo pipefail
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
 
+python3 scripts/check_private_files.py
+
 CGO_ENABLED=0 go vet ./...
 if [[ "$(uname -s)" == Darwin ]]; then
   CGO_ENABLED=0 go test ./...

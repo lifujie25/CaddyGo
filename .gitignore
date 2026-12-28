@@ -43,10 +43,17 @@ ddns.json
 /caddy-dns
 /bin/
 
-caddy-manager.db
-caddy-manager.db-*
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 certificates/
 .legacy-json-*/
 
 # LiquidGlass-Vue build dependencies
 /frontend/node_modules/
+
+# Configuration exports containing credentials
+caddygo-config-*.json

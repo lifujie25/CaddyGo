@@ -127,9 +127,15 @@ func accessForSite(s site, groups []listener, policies []accessPolicy) []accessP
 		}
 	}
 	next := []accessPolicy{}
-	for _, p := range policies {
-		if p.ID == groupID || p.ID == s.AccessPolicyID {
-			next = append(next, p)
+	for _, id := range []string{groupID, s.AccessPolicyID} {
+		if id == "" || (len(next) > 0 && next[0].ID == id) {
+			continue
+		}
+		for _, p := range policies {
+			if p.ID == id {
+				next = append(next, p)
+				break
+			}
 		}
 	}
 	return next
@@ -193,31 +199,33 @@ func (m *manager) loadAccessPolicies() error {
 }
 
 func saveAccessPolicies(db *sql.DB, policies []accessPolicy) error {
-	return transaction(db, func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM access_policies"); err != nil {
+	return transaction(db, func(tx *sql.Tx) error { return replaceAccessPolicies(tx, policies) })
+}
+
+func replaceAccessPolicies(tx *sql.Tx, policies []accessPolicy) error {
+	if _, err := tx.Exec("DELETE FROM access_policies"); err != nil {
+		return err
+	}
+	for _, p := range policies {
+		if _, err := tx.Exec("INSERT INTO access_policies(id,name,mode) VALUES(?,?,?)", p.ID, p.Name, p.Mode); err != nil {
 			return err
 		}
-		for _, p := range policies {
-			if _, err := tx.Exec("INSERT INTO access_policies(id,name,mode) VALUES(?,?,?)", p.ID, p.Name, p.Mode); err != nil {
+		if p.Automation != nil {
+			settings, err := json.Marshal(p.Automation)
+			if err != nil {
 				return err
 			}
-			if p.Automation != nil {
-				settings, err := json.Marshal(p.Automation)
-				if err != nil {
-					return err
-				}
-				if _, err = tx.Exec("INSERT INTO access_policy_automation(policy_id,settings) VALUES(?,?)", p.ID, string(settings)); err != nil {
-					return err
-				}
-			}
-			for _, network := range p.Networks {
-				if _, err := tx.Exec("INSERT INTO access_policy_entries(policy_id,network) VALUES(?,?)", p.ID, network); err != nil {
-					return err
-				}
+			if _, err = tx.Exec("INSERT INTO access_policy_automation(policy_id,settings) VALUES(?,?)", p.ID, string(settings)); err != nil {
+				return err
 			}
 		}
-		return nil
-	})
+		for _, network := range p.Networks {
+			if _, err := tx.Exec("INSERT INTO access_policy_entries(policy_id,network) VALUES(?,?)", p.ID, network); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (m *manager) listAccessPolicies(w http.ResponseWriter, r *http.Request) {

@@ -378,6 +378,22 @@ func (m *manager) loadStore() error {
 func (m *manager) saveAccount(a account) error {
 	return transaction(m.db, func(tx *sql.Tx) error { return insertAccount(tx, a) })
 }
+func (m *manager) replaceAccount(a account) error {
+	return transaction(m.db, func(tx *sql.Tx) error {
+		result, err := tx.Exec("UPDATE administrator SET username=?,salt=?,password_hash=?,algorithm=? WHERE id=1", a.Username, a.Salt, a.Hash, a.Algorithm)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return errors.New("管理员账号不存在")
+		}
+		return nil
+	})
+}
 func (m *manager) saveJobs(jobs []ddnsJob) error {
 	return transaction(m.db, func(tx *sql.Tx) error { return replaceJobs(tx, jobs) })
 }

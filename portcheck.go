@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -40,6 +41,12 @@ type tcpProbeResult struct {
 
 var checkRequestID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
 
+type portCheckHTTPError struct{ status int }
+
+func (e *portCheckHTTPError) Error() string {
+	return fmt.Sprintf("公网探测服务返回 HTTP %d", e.status)
+}
+
 func checkJSON(ctx context.Context, client *http.Client, method, endpoint string, body []byte, status int, out any) error {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -55,20 +62,16 @@ func checkJSON(ctx context.Context, client *http.Client, method, endpoint string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != status {
-		return errors.New("公网探测服务暂时不可用")
+		return &portCheckHTTPError{status: resp.StatusCode}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 128<<10)).Decode(out)
 }
 
 // Globalping TCP ping opens a TCP connection from the external probe.
 func probeTCP(ctx context.Context, client *http.Client, service string, ip netip.Addr, port int, interval time.Duration, result *portCheckResult) error {
-	version := 4
-	if ip.Is6() {
-		version = 6
-	}
 	payload, err := json.Marshal(map[string]any{
 		"target": ip.String(), "type": "ping", "limit": 3, "locations": []map[string]string{{"magic": "world"}},
-		"measurementOptions": map[string]any{"protocol": "TCP", "port": port, "packets": 1, "ipVersion": version},
+		"measurementOptions": map[string]any{"protocol": "TCP", "port": port, "packets": 1},
 	})
 	if err != nil {
 		return err
@@ -106,10 +109,10 @@ func probeTCP(ctx context.Context, client *http.Client, service string, ip netip
 				continue
 			}
 			address, addrErr := netip.ParseAddr(entry.ResolvedAddress)
-			if addrErr == nil && address.Unmap() != ip {
+			if addrErr != nil || address.Unmap() != ip.Unmap() {
 				continue
 			}
-			if addrErr == nil && entry.Stats.Total == 1 && entry.Stats.Rcv == 1 && entry.Stats.Drop == 0 {
+			if entry.Stats.Total == 1 && entry.Stats.Rcv == 1 && entry.Stats.Drop == 0 {
 				result.Reachable++
 			} else if entry.Stats.Total == 1 && entry.Stats.Rcv == 0 && entry.Stats.Drop == 1 {
 				result.Failed++
@@ -126,20 +129,43 @@ func probeTCP(ctx context.Context, client *http.Client, service string, ip netip
 	}
 }
 
+// Report service failures separately from a completed TCP probe that failed to connect.
+func portCheckErrorMessage(err error) string {
+	var response *portCheckHTTPError
+	if errors.As(err, &response) {
+		switch response.status {
+		case http.StatusTooManyRequests:
+			return "公网探测服务已限流，请稍后重试（HTTP 429）"
+		case http.StatusUnprocessableEntity:
+			return "公网探测服务暂时没有可用的探测节点（HTTP 422）"
+		default:
+			return fmt.Sprintf("公网探测服务请求失败（HTTP %d），请稍后重试", response.status)
+		}
+	}
+	var networkError net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkError) && networkError.Timeout()) {
+		return "公网探测服务响应超时，请重新检测"
+	}
+	return "公网探测服务连接或响应异常，请稍后重试"
+}
+
 func summarizePortCheck(result *portCheckResult, err error) {
 	result.CheckedAt = time.Now()
 	switch {
 	case result.Reachable > 0:
 		result.State = "reachable"
-		result.Message = "外部节点 TCP 连接成功"
+		result.Message = fmt.Sprintf("公网端口已开放，%d 个探测节点连接成功", result.Reachable)
 	case result.Total > 0 && result.Failed == result.Total:
 		result.State = "unreachable"
-		result.Message = "所有探测节点均未能连接，请检查端口转发及防火墙"
+		result.Message = fmt.Sprintf("公网端口未开放，%d 个探测节点均未连接成功，请检查端口转发及防火墙", result.Failed)
+	case err != nil && result.Failed == 0:
+		result.State = "unavailable"
+		result.Message = portCheckErrorMessage(err)
 	default:
 		result.State = "unknown"
-		result.Message = "未取得完整探测结果，请稍后重试"
-		if err != nil && result.Total == 0 {
-			result.Message = "公网探测服务暂时不可用，请稍后重试"
+		result.Message = "探测结果不完整，无法确认端口是否开放，请重新检测"
+		if err != nil {
+			result.Message += "。" + portCheckErrorMessage(err)
 		}
 	}
 }
@@ -187,7 +213,7 @@ func (m *manager) checkPort(w http.ResponseWriter, r *http.Request) {
 	}
 	if m.skip {
 		m.mu.Unlock()
-		jsonResponse(w, 200, portCheckResult{State: "unknown", Family: in.Family, Message: "本地预览已跳过代理引擎，无法检测公网端口"})
+		jsonResponse(w, 200, portCheckResult{State: "unavailable", Family: in.Family, Message: "本地预览已跳过代理引擎，无法检测公网端口"})
 		return
 	}
 	if !m.portListening(port) {
@@ -210,7 +236,7 @@ func (m *manager) checkPort(w http.ResponseWriter, r *http.Request) {
 		m.mu.Unlock()
 	}()
 
-	ctx, cancel := context.WithTimeout(r.Context(), 28*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 42*time.Second)
 	defer cancel()
 	result := portCheckResult{Family: in.Family}
 	recordType := "A"
@@ -219,8 +245,8 @@ func (m *manager) checkPort(w http.ResponseWriter, r *http.Request) {
 	}
 	ip, err := publicIP(ctx, recordType)
 	if err != nil {
-		result.State = "unknown"
-		result.Message = "无法获取该地址类型的公网出口 IP"
+		result.State = "unavailable"
+		result.Message = "未取得该地址类型的公网出口 IP，无法开始检测"
 		result.CheckedAt = time.Now()
 	} else {
 		result.Address = net.JoinHostPort(ip.String(), strconv.Itoa(port))

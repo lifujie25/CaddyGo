@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/mail"
 	"os"
@@ -137,22 +138,24 @@ func (m *manager) loadCertificateRequests() error {
 	return validateCertificateRequests(m.requests)
 }
 func (m *manager) saveCertificateRequests(requests []certificateRequest) error {
-	return transaction(m.db, func(tx *sql.Tx) error {
-		if _, err := tx.Exec("DELETE FROM certificate_requests"); err != nil {
+	return transaction(m.db, func(tx *sql.Tx) error { return replaceCertificateRequests(tx, requests) })
+}
+
+func replaceCertificateRequests(tx *sql.Tx, requests []certificateRequest) error {
+	if _, err := tx.Exec("DELETE FROM certificate_requests"); err != nil {
+		return err
+	}
+	stmt, err := tx.Prepare("INSERT INTO certificate_requests (id,domain,provider,enabled,created_at,issuer,email) VALUES(?,?,?,?,?,?,?)")
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, r := range requests {
+		if _, err = stmt.Exec(r.ID, r.Domain, r.Provider, r.Enabled, r.CreatedAt, r.issuer(), r.Email); err != nil {
 			return err
 		}
-		stmt, err := tx.Prepare("INSERT INTO certificate_requests (id,domain,provider,enabled,created_at,issuer,email) VALUES(?,?,?,?,?,?,?)")
-		if err != nil {
-			return err
-		}
-		defer stmt.Close()
-		for _, r := range requests {
-			if _, err = stmt.Exec(r.ID, r.Domain, r.Provider, r.Enabled, r.CreatedAt, r.issuer(), r.Email); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 func object(parent map[string]any, key string) map[string]any {
 	if value, ok := parent[key].(map[string]any); ok {
@@ -451,6 +454,25 @@ func (m *manager) changeCertificateRequest(w http.ResponseWriter, r *http.Reques
 	jsonResponse(w, 200, map[string]string{"message": "证书管理配置已更新"})
 }
 
+const maxCertificateFileSize = 1 << 20
+
+func readCertificateFile(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxCertificateFileSize {
+		return nil, errors.New("证书文件无效")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxCertificateFileSize+1))
+	if err != nil || len(data) > maxCertificateFileSize {
+		return nil, errors.New("证书文件读取失败或过大")
+	}
+	return data, nil
+}
+
 type storedCert struct {
 	leaf     *x509.Certificate
 	certPath string
@@ -475,11 +497,7 @@ func (m *manager) findCertificate(request certificateRequest) *storedCert {
 			continue
 		}
 		base := filepath.Join(dir, issuer.Name(), domainKey, domainKey)
-		info, err := os.Lstat(base + ".crt")
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
-			continue
-		}
-		data, err := os.ReadFile(base + ".crt")
+		data, err := readCertificateFile(base + ".crt")
 		if err != nil {
 			continue
 		}
@@ -586,8 +604,15 @@ func (m *manager) retryCertificateRequest(w http.ResponseWriter, r *http.Request
 	fail(w, 404, "证书不存在")
 }
 func (m *manager) downloadCertificateRequest(w http.ResponseWriter, r *http.Request) {
+	var input currentPasswordInput
+	if !authBody(w, r, &input) {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.verifyCurrentPassword(w, r, input.CurrentPassword) {
+		return
+	}
 	for _, req := range m.requests {
 		if req.ID != r.PathValue("id") {
 			continue
@@ -597,12 +622,12 @@ func (m *manager) downloadCertificateRequest(w http.ResponseWriter, r *http.Requ
 			fail(w, 404, "证书尚未签发")
 			return
 		}
-		certPEM, err := os.ReadFile(cert.certPath)
+		certPEM, err := readCertificateFile(cert.certPath)
 		if err != nil {
 			fail(w, 500, "证书读取失败")
 			return
 		}
-		keyPEM, err := os.ReadFile(cert.keyPath)
+		keyPEM, err := readCertificateFile(cert.keyPath)
 		if err != nil {
 			fail(w, 500, "私钥读取失败")
 			return
@@ -614,7 +639,9 @@ func (m *manager) downloadCertificateRequest(w http.ResponseWriter, r *http.Requ
 		var buffer bytes.Buffer
 		writer := zip.NewWriter(&buffer)
 		for name, data := range map[string][]byte{"fullchain.pem": certPEM, "privkey.pem": keyPEM} {
-			entry, e := writer.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate})
+			header := &zip.FileHeader{Name: name, Method: zip.Deflate}
+			header.SetMode(0600)
+			entry, e := writer.CreateHeader(header)
 			if e == nil {
 				_, e = entry.Write(data)
 			}

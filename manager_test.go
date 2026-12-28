@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,60 @@ func TestRemoteSetupWithOptionalToken(t *testing.T) {
 				t.Fatalf("repeated setup: HTTP %d", code)
 			}
 		})
+	}
+}
+
+func TestAdministratorAccountChange(t *testing.T) {
+	m := testManager(t)
+	setup := requestTest(t, m, "POST", "/api/auth/setup", `{"username":"testadmin","password":"original-test-password","confirmPassword":"original-test-password"}`, nil, "")
+	if setup.Code != 201 {
+		t.Fatalf("setup: %d %s", setup.Code, setup.Body)
+	}
+	cookie := setup.Result().Cookies()[0]
+	other := requestTest(t, m, "POST", "/api/auth/login", `{"username":"testadmin","password":"original-test-password"}`, nil, "")
+	if other.Code != 200 {
+		t.Fatalf("second login: %d", other.Code)
+	}
+	otherCookie := other.Result().Cookies()[0]
+	payload := `{"username":"renamed","currentPassword":"original-test-password","newPassword":"new-test-password","confirmPassword":"new-test-password"}`
+	if w := requestTest(t, m, "PUT", "/api/account", payload, nil, ""); w.Code != 401 {
+		t.Fatalf("unauthenticated: %d", w.Code)
+	}
+	if w := requestTest(t, m, "PUT", "/api/account", payload, cookie, "http://evil.example"); w.Code != 403 {
+		t.Fatalf("cross origin: %d", w.Code)
+	}
+	if w := requestTest(t, m, "PUT", "/api/account", `{"username":"renamed","currentPassword":"wrong"}`, cookie, ""); w.Code != 403 {
+		t.Fatalf("wrong password: %d", w.Code)
+	}
+	if w := requestTest(t, m, "PUT", "/api/account", `{"username":"renamed","currentPassword":"original-test-password","newPassword":"short","confirmPassword":"short"}`, cookie, ""); w.Code != 400 {
+		t.Fatalf("bad new password: %d", w.Code)
+	}
+	changed := requestTest(t, m, "PUT", "/api/account", payload, cookie, "http://localhost")
+	if changed.Code != 200 {
+		t.Fatalf("change: %d %s", changed.Code, changed.Body)
+	}
+	newCookie := changed.Result().Cookies()[0]
+	for _, expired := range []*http.Cookie{cookie, otherCookie} {
+		if w := requestTest(t, m, "GET", "/api/sites", "", expired, ""); w.Code != 401 {
+			t.Fatalf("old session: %d", w.Code)
+		}
+	}
+	if w := requestTest(t, m, "GET", "/api/sites", "", newCookie, ""); w.Code != 200 {
+		t.Fatalf("new session: %d", w.Code)
+	}
+	if w := requestTest(t, m, "POST", "/api/auth/login", `{"username":"testadmin","password":"original-test-password"}`, nil, ""); w.Code != 401 {
+		t.Fatalf("old credentials: %d", w.Code)
+	}
+	if w := requestTest(t, m, "PUT", "/api/account", `{"username":"anotheradmin","currentPassword":"new-test-password"}`, newCookie, ""); w.Code != 200 {
+		t.Fatalf("username-only change: %d %s", w.Code, w.Body)
+	}
+	reopened, err := newManager(m.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.db.Close()
+	if w := requestTest(t, reopened, "POST", "/api/auth/login", `{"username":"anotheradmin","password":"new-test-password"}`, nil, ""); w.Code != 200 {
+		t.Fatalf("persisted credentials: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -643,11 +698,12 @@ func TestExternalPortCheckResults(t *testing.T) {
 				Target             string `json:"target"`
 				Limit              int    `json:"limit"`
 				MeasurementOptions struct {
-					Port     int    `json:"port"`
-					Protocol string `json:"protocol"`
+					Port      int             `json:"port"`
+					Protocol  string          `json:"protocol"`
+					IPVersion json.RawMessage `json:"ipVersion"`
 				} `json:"measurementOptions"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || r.Method != http.MethodPost || payload.Target != "203.0.113.10" || payload.Limit != 3 || payload.MeasurementOptions.Port != 8899 || payload.MeasurementOptions.Protocol != "TCP" {
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || r.Method != http.MethodPost || payload.Target != "203.0.113.10" || payload.Limit != 3 || payload.MeasurementOptions.Port != 8899 || payload.MeasurementOptions.Protocol != "TCP" || len(payload.MeasurementOptions.IPVersion) != 0 {
 				t.Errorf("unexpected probe request: %+v %v", payload, err)
 			}
 			w.WriteHeader(http.StatusAccepted)
@@ -657,7 +713,7 @@ func TestExternalPortCheckResults(t *testing.T) {
 			if polls == 1 {
 				_, _ = io.WriteString(w, `{"status":"in-progress","results":[{"result":{"status":"finished","resolvedAddress":"203.0.113.10","stats":{"total":1,"rcv":1,"drop":0}}}]}`)
 			} else {
-				_, _ = io.WriteString(w, `{"status":"finished","results":[{"result":{"status":"finished","resolvedAddress":"203.0.113.10","stats":{"total":1,"rcv":1,"drop":0}}},{"result":{"status":"finished","stats":{"total":1,"rcv":0,"drop":1}}},{"result":{"status":"finished","stats":{"total":1,"rcv":0,"drop":1}}}]}`)
+				_, _ = io.WriteString(w, `{"status":"finished","results":[{"result":{"status":"finished","resolvedAddress":"203.0.113.10","stats":{"total":1,"rcv":1,"drop":0}}},{"result":{"status":"finished","resolvedAddress":"203.0.113.10","stats":{"total":1,"rcv":0,"drop":1}}},{"result":{"status":"finished","resolvedAddress":"203.0.113.10","stats":{"total":1,"rcv":0,"drop":1}}}]}`)
 			}
 		default:
 			http.Error(w, "bad request", 400)
@@ -679,12 +735,55 @@ func TestExternalPortCheckResults(t *testing.T) {
 		{portCheckResult{Total: 3, Failed: 3}, "unreachable"},
 		{portCheckResult{Total: 3, Failed: 2}, "unknown"},
 		{portCheckResult{Total: 3, Reachable: 1}, "reachable"},
-		{portCheckResult{}, "unknown"},
+		{portCheckResult{}, "unavailable"},
 	} {
 		summarizePortCheck(&tc.result, context.DeadlineExceeded)
 		if tc.result.State != tc.want {
 			t.Errorf("state %q, want %q", tc.result.State, tc.want)
 		}
+	}
+}
+
+func TestExternalPortCheckIPv6AndServiceFailure(t *testing.T) {
+	ip := netip.MustParseAddr("2001:db8::10")
+	for _, status := range []int{http.StatusAccepted, http.StatusBadRequest, http.StatusTooManyRequests} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					var payload struct {
+						Target  string                     `json:"target"`
+						Options map[string]json.RawMessage `json:"measurementOptions"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Target != ip.String() || payload.Options["ipVersion"] != nil {
+						t.Errorf("IPv6 request contains incompatible parameters: %+v", payload)
+					}
+					w.WriteHeader(status)
+					if status == http.StatusAccepted {
+						_, _ = io.WriteString(w, `{"id":"ipv6test","probesCount":2}`)
+					}
+					return
+				}
+				_, _ = io.WriteString(w, `{"status":"finished","results":[{"result":{"status":"finished","resolvedAddress":"2001:db8::10","stats":{"total":1,"rcv":0,"drop":1}}},{"result":{"status":"finished","resolvedAddress":"2001:db8::10","stats":{"total":1,"rcv":0,"drop":1}}}]}`)
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			result := portCheckResult{Family: "ipv6"}
+			err := probeTCP(ctx, server.Client(), server.URL, ip, 7788, time.Millisecond, &result)
+			summarizePortCheck(&result, err)
+			if status == http.StatusAccepted {
+				if err != nil || result.State != "unreachable" || result.Failed != 2 || !strings.Contains(result.Message, "端口未开放") {
+					t.Fatalf("closed port: %+v, %v", result, err)
+				}
+			} else if err == nil || result.State != "unavailable" || !strings.Contains(result.Message, strconv.Itoa(status)) {
+				t.Fatalf("service error: %+v, %v", result, err)
+			}
+		})
+	}
+	result := portCheckResult{Total: 3, Failed: 1}
+	summarizePortCheck(&result, nil)
+	if result.State != "unknown" {
+		t.Fatal("partial failures must not be classified as closed")
 	}
 }
 
@@ -1200,5 +1299,184 @@ func TestAliDNSExactRecordUpdates(t *testing.T) {
 	mode = "absent"
 	if changed, err := updateDNS(context.Background(), p, job, ip); !changed || err != nil || writes != 2 {
 		t.Fatalf("create: %v %v", changed, err)
+	}
+}
+
+func TestCompleteConfigurationBackup(t *testing.T) {
+	t.Setenv("CF_API_TOKEN", "")
+	source := testManager(t)
+	setup := requestTest(t, source, "POST", "/api/auth/setup", `{"username":"sourceadmin","password":"source-test-password","confirmPassword":"source-test-password"}`, nil, "")
+	if setup.Code != 201 && setup.Code != 200 {
+		t.Fatalf("setup: %d", setup.Code)
+	}
+	cookie := setup.Result().Cookies()[0]
+	const sourcePass = `{"currentPassword":"source-test-password"}`
+	if response := requestTest(t, source, "POST", "/api/config/export", sourcePass, nil, ""); response.Code != 401 {
+		t.Fatal("unauthenticated export accepted")
+	}
+	credential := strings.Repeat("x", 40)
+	for _, action := range []struct{ method, path, payload string }{
+		{"PUT", "/api/providers/cloudflare", `{"secret":"` + credential + `"}`},
+		{"POST", "/api/listeners", `{"port":7788,"scheme":"http","name":"NAS","enabled":true}`},
+		{"POST", "/api/listeners", `{"port":7000,"scheme":"http","name":"empty","enabled":true}`},
+		{"POST", "/api/sites", `{"domain":"proxy.example.org","upstream":"127.0.0.1:8080","upstreamProtocol":"http","listenPort":7788,"listenScheme":"http","enabled":true}`},
+		{"POST", "/api/sites", `{"domain":"redirect.example.org","kind":"redirect","redirectUrl":"https://example.org","redirectCode":302,"listenPort":7788,"listenScheme":"http","enabled":true}`},
+		{"POST", "/api/ddns", `{"domain":"proxy.example.org","provider":"cloudflare","zone":"example.org","type":"A+AAAA","enabled":true}`},
+		{"POST", "/api/certificates", `{"domain":"*.example.org","provider":"cloudflare","issuer":"letsencrypt","enabled":true,"includeRoot":true}`},
+		{"POST", "/api/access-policies", `{"name":"test blacklist","mode":"deny","networks":["192.0.2.9","192.0.2.1"]}`},
+		{"POST", "/api/access-policies", `{"name":"a whitelist","mode":"allow","networks":["192.0.2.1"]}`},
+	} {
+		response := requestTest(t, source, action.method, action.path, action.payload, cookie, "")
+		if response.Code >= 300 {
+			t.Fatalf("create %s: %d %s", action.path, response.Code, response.Body.String())
+		}
+	}
+	if response := requestTest(t, source, "GET", "/api/config/export", "", cookie, ""); response.Code != 405 {
+		t.Fatal("password-free export endpoint is still enabled")
+	}
+	if response := requestTest(t, source, "POST", "/api/config/export", `{}`, cookie, ""); response.Code != 403 {
+		t.Fatal("export accepted without current password")
+	}
+	out := requestTest(t, source, "POST", "/api/config/export", sourcePass, cookie, "")
+	if out.Code != 200 || !strings.Contains(out.Header().Get("Content-Disposition"), "caddygo-config-") {
+		t.Fatal("export failed")
+	}
+	var data configurationBackup
+	if err := json.Unmarshal(out.Body.Bytes(), &data); err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Listeners) != 2 || len(data.Sites) != 2 || len(data.DDNSJobs) != 1 || len(data.CertificateRequests) != 2 || len(data.AccessPolicies) != 2 || data.DNSCredentials["cloudflare"].Secret != credential || data.Administrator.Username != "sourceadmin" {
+		t.Fatal("incomplete export")
+	}
+
+	// Import to an independently initialized database and confirm that all
+	// data, including the original account, survives reopening the store.
+	target := testManager(t)
+	setup = requestTest(t, target, "POST", "/api/auth/setup", `{"username":"targetadmin","password":"target-test-password","confirmPassword":"target-test-password"}`, nil, "")
+	oldCookie := setup.Result().Cookies()[0]
+	if response := requestTest(t, target, "POST", "/api/config/import", out.Body.String(), nil, ""); response.Code != 401 {
+		t.Fatal("unauthenticated import accepted")
+	}
+	if response := requestTest(t, target, "POST", "/api/config/import", out.Body.String(), oldCookie, ""); response.Code != 403 {
+		t.Fatal("account-changing import accepted without current password")
+	}
+	withPassword := func(raw []byte, password string) string {
+		t.Helper()
+		var contents map[string]any
+		if err := json.Unmarshal(raw, &contents); err != nil {
+			t.Fatal(err)
+		}
+		contents["currentPassword"] = password
+		body, err := json.Marshal(contents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	if response := requestTest(t, target, "POST", "/api/config/import", withPassword(out.Body.Bytes(), "wrong"), oldCookie, ""); response.Code != 403 {
+		t.Fatal("account-changing import accepted with incorrect password")
+	}
+	response := requestTest(t, target, "POST", "/api/config/import", withPassword(out.Body.Bytes(), "target-test-password"), oldCookie, "")
+	if response.Code != 200 {
+		t.Fatalf("import failed: %d %s", response.Code, response.Body.String())
+	}
+	newCookie := response.Result().Cookies()[0]
+	if response := requestTest(t, target, "POST", "/api/config/export", sourcePass, oldCookie, ""); response.Code != 401 {
+		t.Fatal("old session still authenticated")
+	}
+	if roundtrip := requestTest(t, target, "POST", "/api/config/export", sourcePass, newCookie, ""); roundtrip.Body.String() != out.Body.String() {
+		t.Fatal("import/export mismatch")
+	}
+	if response := requestTest(t, target, "POST", "/api/auth/login", `{"username":"sourceadmin","password":"source-test-password"}`, nil, ""); response.Code != 200 {
+		t.Fatal("restored account failed")
+	}
+
+	// Simulate a failure after the SQLite writes and credential changes.
+	target.skip = false
+	target.preview = true
+	target.realCertificates = false
+	target.loadEngine = func([]byte, bool) error { return errors.New("simulated load failure") }
+	data.Sites[0].Upstream = "127.0.0.1:8081"
+	data.DNSCredentials["cloudflare"] = dnsCredential{Secret: strings.Repeat("y", 40)}
+	raw, _ := json.Marshal(data)
+	if response := requestTest(t, target, "POST", "/api/config/import", withPassword(raw, "source-test-password"), newCookie, ""); response.Code != 400 {
+		t.Fatal("failed engine load accepted")
+	}
+	if roundtrip := requestTest(t, target, "POST", "/api/config/export", sourcePass, newCookie, ""); roundtrip.Body.String() != out.Body.String() || os.Getenv("CF_API_TOKEN") != credential {
+		t.Fatal("failed import changed configuration or credentials")
+	}
+	if response := requestTest(t, target, "POST", "/api/config/import", `{"format":"caddygo-config","version":1}`, newCookie, ""); response.Code != 400 {
+		t.Fatal("partial backup accepted")
+	}
+	target.skip = true
+	if err := target.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := newManager(target.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.db.Close()
+	if len(reopened.sites) != 2 || len(reopened.listeners) != 2 || len(reopened.jobs) != 1 || len(reopened.requests) != 2 || len(reopened.accessPolicies) != 2 || reopened.auth.Username != "sourceadmin" {
+		t.Fatal("restored database incomplete")
+	}
+	login := requestTest(t, reopened, "POST", "/api/auth/login", `{"username":"sourceadmin","password":"source-test-password"}`, nil, "")
+	if login.Code != 200 {
+		t.Fatal("restored account failed after restart")
+	}
+	if again := requestTest(t, reopened, "POST", "/api/config/export", sourcePass, login.Result().Cookies()[0], ""); again.Body.String() != out.Body.String() {
+		t.Fatal("backup changed after restart")
+	}
+}
+
+func TestAuthenticationHardening(t *testing.T) {
+	m := testManager(t)
+	legacy := account{Username: "legacyadmin", Salt: token(), Algorithm: "scrypt"}
+	legacy.Hash = hex.EncodeToString(legacy.passwordHash("legacy-test-password"))
+	if err := m.saveAccount(legacy); err != nil {
+		t.Fatal(err)
+	}
+	m.auth = &legacy
+	payload := `{"username":"legacyadmin","password":"legacy-test-password"}`
+	login := func(peer, forwarded, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://localhost/api/auth/login", strings.NewReader(body))
+		r.RemoteAddr = peer
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Forwarded-For", forwarded)
+		w := httptest.NewRecorder()
+		m.handler().ServeHTTP(w, r)
+		return w
+	}
+	for i := 0; i < 8; i++ {
+		if w := login("192.0.2.10:1234", "", `{"username":"legacyadmin","password":"wrong"}`); w.Code != 401 {
+			t.Fatalf("attempt %d: %d", i, w.Code)
+		}
+	}
+	if w := login("192.0.2.10:5678", "198.51.100.1", payload); w.Code != 429 {
+		t.Fatal("spoofed forwarding header bypassed throttling")
+	}
+	w := login("192.0.2.20:1234", "", payload)
+	if w.Code != 200 {
+		t.Fatalf("another client blocked: %d", w.Code)
+	}
+	cookie := w.Result().Cookies()[0]
+	if m.auth.Algorithm != passwordAlgorithm || !m.auth.matchesPassword("legacy-test-password") {
+		t.Fatal("legacy password was not upgraded")
+	}
+	var algorithm string
+	if err := m.db.QueryRow("SELECT algorithm FROM administrator WHERE id=1").Scan(&algorithm); err != nil || algorithm != passwordAlgorithm {
+		t.Fatal("upgraded hash not persisted")
+	}
+	if w := requestTest(t, m, "GET", "/api/certificates/nonexistent/download", "", cookie, ""); w.Code != 405 {
+		t.Fatal("legacy password-free certificate download accepted")
+	}
+	if w := requestTest(t, m, "POST", "/api/certificates/nonexistent/download", `{}`, cookie, ""); w.Code != 403 {
+		t.Fatal("certificate download accepted without password")
+	}
+	if w := requestTest(t, m, "POST", "/api/certificates/nonexistent/download", `{"currentPassword":"legacy-test-password"}`, cookie, ""); w.Code != 404 {
+		t.Fatal("certificate download did not authenticate correctly")
+	}
+	if w := login("192.0.2.20:1234", "", strings.Repeat("x", authBodyLimit+1)); w.Code != 400 {
+		t.Fatal("oversized authentication body accepted")
 	}
 }

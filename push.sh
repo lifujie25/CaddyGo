@@ -45,6 +45,7 @@ if git show-ref --tags --verify --quiet "refs/tags/$tag"; then
 fi
 git add -u
 git add -- '*.go' go.mod go.sum frontend public scripts tests deploy docs .github Dockerfile .dockerignore push.sh
+python3 scripts/check_private_files.py
 git diff --cached --check
 git commit -m "$message ($version) [publish]"
 if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then

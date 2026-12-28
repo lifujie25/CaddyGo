@@ -46,6 +46,15 @@ func applyCredential(provider string, c dnsCredential) error {
 	return os.Setenv(secret, c.Secret)
 }
 func (m *manager) loadCredentials() error {
+	m.credentialEnvironment = map[string]string{}
+	for _, provider := range providerNames {
+		id, secret := credentialKeys(provider)
+		for _, key := range []string{id, secret} {
+			if value, ok := os.LookupEnv(key); key != "" && ok {
+				m.credentialEnvironment[key] = value
+			}
+		}
+	}
 	rows, err := m.db.Query("SELECT provider,key_id,secret FROM dns_credentials")
 	if err != nil {
 		return err
