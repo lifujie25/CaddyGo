@@ -6,6 +6,7 @@
 
 - Docker Compose 示例使用 `./data:/data` 直接挂载数据目录。
 - Docker Hub 发布只推送 `caddygo` 镜像。
+- 将面板源码和内嵌网页归入 `internal/caddygo/`，保留根目录构建入口，并合并重复的开发和维护说明。
 
 ## 0.0.9 — 2026-12-28
 

@@ -8,7 +8,8 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 PRIVATE_DIRS = {'.local', 'data', 'certificates', 'backups', 'backup', 'dist'}
-PRIVATE_NAMES = {'auth.json', 'sites.json', 'ddns.json', 'install-info.json'}
+PRIVATE_NAMES = {'auth.json', 'sites.json', 'ddns.json', 'install-info.json',
+                 'caddygo-config.json', 'caddygo-sites.json'}
 CONFIG_BACKUP = re.compile(rb'"format"\s*:\s*"caddygo-config"')
 DATABASE_SUFFIX = re.compile(r'\.(?:db|sqlite|sqlite3)(?:-.*)?$', re.I)
 PRIVATE_KEY = re.compile(rb'^-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----', re.M)

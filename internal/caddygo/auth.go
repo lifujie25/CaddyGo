@@ -1,4 +1,4 @@
-package main
+package caddygo
 
 import (
 	"crypto/subtle"
@@ -86,7 +86,7 @@ func (m *manager) authStatus(w http.ResponseWriter, r *http.Request) {
 	if ok && m.auth != nil {
 		username = m.auth.Username
 	}
-	jsonResponse(w, 200, map[string]any{"version": appVersion, "setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": m.auth == nil && configValue("SETUP_TOKEN") != ""})
+	jsonResponse(w, 200, map[string]any{"version": m.version, "setupRequired": m.auth == nil, "authenticated": ok, "username": username, "setupTokenRequired": m.auth == nil && configValue("SETUP_TOKEN") != ""})
 }
 
 type loginInput struct {

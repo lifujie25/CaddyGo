@@ -6,8 +6,8 @@ ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY *.go VERSION ./
-COPY public/ ./public/
+COPY main.go VERSION ./
+COPY internal/ ./internal/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/caddygo .
 
 # The release workflow reuses the exact validated GitHub Release binaries.

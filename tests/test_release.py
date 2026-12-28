@@ -39,10 +39,12 @@ class ReleaseFlow(unittest.TestCase):
         files = {
             'VERSION': '1.0.1\n', 'README.md': '当前版本：`1.0.1`\n',
             'CHANGELOG.md': '# 更新记录\n\n## 未归入新版本\n\n- Future\n\n## 1.0.1 — 2026-11-03\n\n- Release notes.\n',
-            '.gitignore': '.local/\ndist/\n', 'main.go': 'package main\nfunc main() {}\n', 'go.mod': 'module fixture\ngo 1.26.0\n', 'go.sum': '',
+            '.gitignore': '.local/\ndist/\n', 'go.mod': 'module fixture\ngo 1.26.0\n', 'go.sum': '',
+            'main.go': 'package main\nimport "fixture/internal/caddygo"\nfunc main() { caddygo.Run() }\n',
+            'internal/caddygo/app.go': 'package caddygo\nfunc Run() {}\n',
             'scripts/install.sh': '#!/bin/bash\nexit 99 # Must never execute in tests\n',
             'scripts/backup.sh': '# Fixture\n', 'scripts/uninstall.sh': '# Fixture\n',
-            'public/index.html': '<html>Fixture</html>\n',
+            'internal/caddygo/public/index.html': '<html>Fixture</html>\n',
             'deploy/caddygo.service': '# Fixture\n',
         }
         for name, content in files.items():

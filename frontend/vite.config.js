@@ -1,15 +1,17 @@
 import { defineConfig } from 'vite';
 import { copyFileSync } from 'node:fs';
 
+const outDir = '../internal/caddygo/public/liquid-glass';
+
 export default defineConfig({
   plugins: [{
     name: 'upstream-license',
     closeBundle() {
-      copyFileSync('node_modules/@thegw/liquidglass-vue/LICENSE.upstream', '../public/liquid-glass/LICENSE.upstream.txt');
+      copyFileSync('node_modules/@thegw/liquidglass-vue/LICENSE.upstream', `${outDir}/LICENSE.upstream.txt`);
     },
   }],
   build: {
-    outDir: '../public/liquid-glass',
+    outDir,
     emptyOutDir: true,
     modulePreload: false,
     license: { fileName: 'licenses.txt' },

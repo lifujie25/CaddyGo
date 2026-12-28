@@ -1,4 +1,4 @@
-package main
+package caddygo
 
 import (
 	"context"
@@ -78,7 +78,7 @@ func TestOccupiedPanelPortReturnsFailure(t *testing.T) {
 	defer listener.Close()
 	t.Setenv("CADDYGO_HOST", "127.0.0.1")
 	t.Setenv("CADDYGO_PORT", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port))
-	if err := run(); err == nil || !strings.Contains(err.Error(), "管理面板监听失败") {
+	if err := Run("0.0.1"); err == nil || !strings.Contains(err.Error(), "管理面板监听失败") {
 		t.Fatalf("occupied port must fail: %v", err)
 	}
 }
@@ -120,13 +120,14 @@ func TestCaddyGoConfigurationCompatibility(t *testing.T) {
 	}
 }
 
-func TestEmbeddedVersion(t *testing.T) {
+func TestAuthStatusVersion(t *testing.T) {
 	m := testManager(t)
+	m.version = "0.0.1"
 	status := requestTest(t, m, "GET", "/api/auth/status", "", nil, "")
 	var state struct {
 		Version string `json:"version"`
 	}
-	if err := json.Unmarshal(status.Body.Bytes(), &state); err != nil || state.Version != appVersion || state.Version == "" {
+	if err := json.Unmarshal(status.Body.Bytes(), &state); err != nil || state.Version != m.version {
 		t.Fatalf("unexpected application version: %s", status.Body)
 	}
 }

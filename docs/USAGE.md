@@ -57,6 +57,10 @@ sudo systemctl restart caddygo
 
 凭据由服务器管理员管理。如果公网出口使用代理、多 WAN 或内网 NAT，请确认检测到的地址适用于要公布的记录。实际 DDNS 可达性取决于运营商、端口转发和防火墙。
 
+## 自动封禁
+
+自动封禁按直接连接 IP 和名单规则计数，同一名单在多个监听端口或子规则之间共享状态。首次匹配访问开启固定时长窗口，达到阈值后封禁，设置响应状态码时在对应响应完成后计数。自动封禁状态保存在内存中，进程重启或更改自动封禁条件后重新计数。使用 CDN 或前置反代时，直接连接地址可能为代理节点。
+
 ## Docker 容器
 
 Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使用正式 Release 中已经验证的二进制。容器以 UID/GID 65532 运行，数据库和证书保存在容器内的 `/data`。
@@ -167,63 +171,39 @@ sudo ./scripts/install.sh
 
 ## 维护
 
-升级前先备份并核对恢复范围，再运行所选正式版本的安装命令。已有服务器不会因为 GitHub 出现新版本而自动升级。
+一键安装的服务名、版本记录和环境文件分别是 `caddygo`、`/opt/caddy-manager/install-info.json` 和 `/etc/caddy-manager.env`。查看服务状态可用 `sudo systemctl status caddygo`。卸载面板并保留数据和环境文件可用 `sudo /opt/caddy-manager/scripts/uninstall.sh`。
 
-新安装流程会保存版本记录，默认位置如下：
+内置代理与面板共用服务。维护时停止服务会中断代理，请先安排维护窗口。安装记录的 `ready` 只表示服务通过了启动检查，公网域名和 HTTPS 仍需另行验收。
 
-```bash
-cat /opt/caddy-manager/VERSION
-cat /opt/caddy-manager/install-info.json
-```
+## 备份与恢复
 
-记录中的 `ready` 表示安装脚本的服务检查完成；`installing` 或 `failed` 表示未完成。真实域名和 HTTPS 仍需检查。旧安装若没有这些文件，需要通过原部署记录核对，不能据此猜测版本。
+| 方式 | 保存的内容 |
+| --- | --- |
+| 面板导出配置 | 账号及密码哈希、规则、证书申请配置、DDNS 任务、IP 名单和数据库中的 DNS 凭据 |
+| `scripts/backup.sh` | SQLite、证书及 ACME 账户文件、环境文件 |
+| 安装脚本的自动备份 | 升级前存在的程序、SQLite、证书目录、版本记录、环境及服务配置 |
 
-内置引擎和面板使用同一个 systemd 服务。异常退出时等待 3 秒自动重启。
+面板 JSON 导出包含敏感凭据，不能代替证书及环境文件备份。命令行备份也不包含程序和 systemd 服务文件，整机恢复时请另行保存。
 
-查看服务状态：
-
-```bash
-sudo systemctl status caddygo
-```
-
-在停止服务的维护窗口备份数据库、证书和环境配置：
+默认安装可在维护窗口备份：
 
 ```bash
+sudo systemctl stop caddygo
 sudo /opt/caddy-manager/scripts/backup.sh
+sudo systemctl start caddygo
 ```
 
-卸载面板并保留数据目录与凭据环境文件：
+备份默认位于 `/var/backups/caddy-manager/`。备份脚本不解析环境文件。数据、证书或环境文件有自定义路径时，请向脚本传入实际的 `CADDYGO_DATA`、`CADDYGO_CERT_STORAGE`、`CADDYGO_ENV_FILE` 及需要的 `CADDYGO_BACKUP_DIR`。用 `tar -tzf` 检查归档内容，并在独立目录核对数据库和证书。
 
-```bash
-sudo /opt/caddy-manager/scripts/uninstall.sh
-```
+旧式站点数组仍可由面板导入。它会替换站点列表，保留相同域名和端口的规则 ID，且不会改管理员账号。完整配置导入另见[配置导入与导出](#配置导入与导出)。
 
-历史管理器升级时，会先备份配置，停用其托管的独立 Caddy 服务，复用已有证书存储。独立安装的新版本无需 Caddy 服务。
+### 恢复面板数据和程序
 
-## 开发和测试
+1. 保存当前程序、数据和配置，把选定归档解压到临时目录，核对版本及恢复范围。
+2. 停止服务，保留当前数据目录，恢复匹配的程序、SQLite、证书目录和环境及服务配置。默认以 `caddy` 运行，保持数据库及环境文件权限为 `0600`。
+3. 修改 systemd 文件后运行 `sudo systemctl daemon-reload`，启动服务并核对登录、站点、代理和 HTTPS。
 
-安装 Go 1.27.5 或更高补丁版本。开发和运行面板无需安装 Flask、Waitress 或 Node.js。统一检查的发布工具测试使用 Python 3 标准库。
-
-```bash
-go version
-go mod download
-```
-
-本地启动：
-
-```bash
-bash scripts/dev.sh
-```
-
-打开 <http://127.0.0.1:17080>。测试数据保存在 `.local/data/`，此入口启动内置引擎，仅监听本机回环地址，独立证书及 DNS-01 规则使用真实 ACME，DDNS 按已启用任务真实执行，按 `Ctrl+C` 停止。端口占用时可设置 `CADDYGO_DEV_PORT=17081`。
-
-运行统一检查：
-
-```bash
-bash scripts/check.sh
-```
-
-详细流程及验证范围见 [本地开发说明](DEVELOPMENT.md)。
+升级脚本在新版本启动失败时会尝试恢复原安装。发布后需要回退时，按以上步骤使用升级前配套备份；卸载工具不能用于回滚。维护和验收流程见[开发与发布](RELEASING.md)。
 
 ## 安全提示
 
@@ -234,7 +214,3 @@ bash scripts/check.sh
 - HTTPS 反代面板时设置 `CADDYGO_SECURE_COOKIE=1`。首次配置前仅在可信网络开放管理面板，可选设置初始化令牌。
 - 升级须备份账号、站点、DDNS、环境和 Caddy 自身的证书存储。旧版 JSON 账号、站点和 DDNS 数据自动迁移到 SQLite，降级到 Flask 前恢复旧版匹配的备份。
 - [安全审查及验证范围](../SECURITY.md)。
-
-本地开发可使用 `CADDYGO_DEV_REAL_CERTIFICATES=1 bash scripts/dev.sh` 启用独立证书及已选择 DNS 验证的 HTTPS 规则的真实 DNS-01 签发（开发入口默认启用）。代理仍限制回环监听，DDNS 默认真实执行。需模拟测试时设置 `CADDYGO_DEV_REAL_DDNS=0`。如需模拟签发，设置 `CADDYGO_DEV_REAL_CERTIFICATES=0` 使用本地 CA。正式版本默认使用公开 ACME CA。
-
-自动封禁按直接连接 IP 和名单规则计数，同一名单在多个监听端口或子规则之间共享状态。首次匹配访问开启固定时长窗口，达到阈值后封禁，设置响应状态码时在对应响应完成后计数。自动封禁状态保存在内存中，进程重启或更改自动封禁条件后重新计数。使用 CDN 或前置反代时，直接连接地址可能为代理节点。

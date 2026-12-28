@@ -57,3 +57,5 @@ certificates/
 
 # Configuration exports containing credentials
 caddygo-config-*.json
+caddygo-config.json
+caddygo-sites.json

@@ -1,4 +1,4 @@
-<img src="public/icon-192.png" alt="CaddyGo" width="76" align="right">
+<img src="internal/caddygo/public/icon-192.png" alt="CaddyGo" width="76" align="right">
 
 # CaddyGo
 
@@ -60,9 +60,8 @@ chmod +x caddygo
 
 ## 更多说明
 
-- [使用说明](docs/USAGE.md)（DNS、环境变量、Host 模式及管理维护）
-- [备份与恢复](docs/OPERATIONS.md)
-- [开发及发布](docs/DEVELOPMENT.md) · [发布流程](docs/RELEASING.md)
+- [使用说明](docs/USAGE.md)（部署、DNS、环境变量、备份与恢复）
+- [开发与发布](docs/RELEASING.md)
 - [版本记录](CHANGELOG.md) · [安全说明](SECURITY.md)
 
 ## 许可证

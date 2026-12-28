@@ -44,7 +44,7 @@ if git show-ref --tags --verify --quiet "refs/tags/$tag"; then
   exit 1
 fi
 git add -u
-git add -- '*.go' go.mod go.sum frontend public scripts tests deploy docs .github Dockerfile .dockerignore push.sh
+git add -- '*.go' go.mod go.sum frontend internal scripts tests deploy docs .github Dockerfile .dockerignore push.sh
 python3 scripts/check_private_files.py
 git diff --cached --check
 git commit -m "$message ($version) [publish]"
