@@ -121,6 +121,8 @@ jobs:
             sleep 1
           done
           exit 1
+      - name: Verify fresh bind-mounted Compose deployment
+        run: python3 tests/integration/docker_compose.py --image caddygo:smoke --local-image --version "$(cat VERSION)"
 
   publish:
     needs: [package, linux, container-check]

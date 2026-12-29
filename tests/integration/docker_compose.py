@@ -1,4 +1,4 @@
-"""Test the published image in a disposable GitHub-hosted Docker environment."""
+"""Test a CaddyGo image in a disposable Docker environment."""
 import argparse
 import http.client
 import http.cookiejar
@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--image', required=True)
     parser.add_argument('--version', required=True)
     parser.add_argument('--platform', default='linux/amd64', choices=('linux/amd64', 'linux/arm64'))
+    parser.add_argument('--local-image', action='store_true', help='Use an already built image')
     args = parser.parse_args()
     password = secrets.token_urlsafe(24)
     account = {'username': 'composeqa', 'password': password}
@@ -95,18 +96,24 @@ def main():
             subprocess.run(command + list(arguments), cwd=ROOT, env=env, check=check, timeout=240)
 
         succeeded = False
-        mount_prepared = False
+        started = False
         try:
             compose('config', '--quiet')
-            compose('pull')
-            compose('run', '--rm', '--no-deps', '--user', '0:0', '--entrypoint', 'install',
-                'caddygo', '-d', '-m', '700', '-o', '65532', '-g', '65532', '/data')
-            mount_prepared = True
+            if not args.local_image:
+                compose('pull')
+            started = True
             compose('up', '-d')
             panel_port = published_port(7080)
             proxy_port = published_port(80)
             client = new_client()
             wait_ready(True)
+            process_status = subprocess.check_output(
+                command + ['exec', '-T', 'caddygo', 'cat', '/proc/1/status'],
+                cwd=ROOT, env=env, text=True, timeout=30)
+            ids = {line.split(':', 1)[0]: line.split()[1:]
+                   for line in process_status.splitlines() if line.startswith(('Uid:', 'Gid:'))}
+            assert ids == {'Uid': ['65532'] * 4, 'Gid': ['65532'] * 4}, ids
+            print('PASS: fresh bind mount initializes and CaddyGo runs unprivileged', flush=True)
             machine = subprocess.check_output(command + ['exec', '-T', 'caddygo', 'uname', '-m'],
                 cwd=ROOT, env=env, text=True, timeout=30).strip()
             expected_machine = {'linux/amd64': 'x86_64', 'linux/arm64': 'aarch64'}[args.platform]
@@ -118,7 +125,7 @@ def main():
             api('auth/setup', 'POST', {**account, 'confirmPassword': password})
             engine = api('status')
             assert engine['embedded'] and engine['caddyVersion'].startswith('v2.'), engine
-            print(f"PASS: public image initializes with embedded Caddy {engine['caddyVersion']}", flush=True)
+            print(f"PASS: image initializes with embedded Caddy {engine['caddyVersion']}", flush=True)
             api('sites', 'POST', {'domain': 'compose.example.test', 'listenScheme': 'http',
                 'listenPort': 80, 'kind': 'redirect', 'redirectUrl': 'https://target.example.test/base',
                 'redirectCode': 302, 'preserveUri': True, 'enabled': True})
@@ -138,7 +145,7 @@ def main():
         finally:
             if not succeeded:
                 compose('logs', '--tail=100', check=False)
-            if mount_prepared:
+            if started:
                 # The container UID owns the private data. Empty only the test
                 # directory inside its user namespace before host-side cleanup.
                 compose('stop', check=False)
