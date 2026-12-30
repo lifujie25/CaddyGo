@@ -1,13 +1,8 @@
 services:
   caddygo:
     image: lifj25/caddygo:latest
+    container_name: caddygo
     restart: unless-stopped
-    ports:
-      - "7080:7080" # 管理面板端口
-      # 反向代理监听端口示例，按面板中的实际监听端口增删或修改
-      - "80:80" # HTTP（含自动 HTTPS 跳转及 HTTP-01 验证）
-      - "443:443" # HTTPS
-      - "443:443/udp" # HTTP/3（可选）
-      # - "8899:8899" # 自定义反代监听端口示例
+    network_mode: host # 管理面板端口 7080
     volumes:
       - ./data:/data # 左侧为宿主机目录，右侧为容器数据目录
