@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"mime"
 	"net"
@@ -211,14 +210,12 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("DELETE /api/ddns/{id}", m.deleteJob)
 	api.HandleFunc("POST /api/ddns/{id}/run", m.runJob)
 
-	public, _ := fs.Sub(assets, "public")
-	static := http.FileServer(http.FS(public))
+	static := panelFiles()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		// LiquidGlass-Vue 0.9.0 injects this fixed stylesheet and uses data SVG textures.
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'sha256-WP7qEDPMIxTkvrE6rPwrTgl5mDVytHOdUGrtSUVS6iA='; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-cache")
 			static.ServeHTTP(w, r)

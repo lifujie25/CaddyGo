@@ -52,21 +52,21 @@ func requestTest(t *testing.T, m *manager, method, path, payload string, cookie 
 	m.handler().ServeHTTP(w, r)
 	return w
 }
-func TestLiquidGlassAssets(t *testing.T) {
+func TestPanelAssets(t *testing.T) {
 	m := testManager(t)
 	page := requestTest(t, m, "GET", "/", "", nil, "")
-	if !strings.Contains(page.Body.String(), `/liquid-glass/glass.js`) {
-		t.Fatal("panel does not load the bundled glass renderer")
+	app := requestTest(t, m, "GET", "/app.js", "", nil, "")
+	if page.Code != http.StatusOK || app.Code != http.StatusOK ||
+		!strings.Contains(page.Body.String(), `src="/app.js" defer`) || app.Body.Len() == 0 {
+		t.Fatal("the panel or its script is missing")
 	}
 	policy := page.Header().Get("Content-Security-Policy")
-	if !strings.Contains(policy, "style-src 'self' 'sha256-") || !strings.Contains(policy, "img-src 'self' data:") || strings.Contains(policy, "'unsafe-inline'") || strings.Contains(policy, "'unsafe-eval'") {
-		t.Fatalf("unexpected glass CSP: %s", policy)
+	if !strings.Contains(policy, "default-src 'self'") || strings.Contains(policy, "'unsafe-inline'") ||
+		strings.Contains(policy, "'unsafe-eval'") || strings.Contains(policy, "'sha256-") {
+		t.Fatalf("unexpected panel CSP: %s", policy)
 	}
-	for _, asset := range []string{"glass.js", "licenses.txt", "LICENSE.upstream.txt"} {
-		w := requestTest(t, m, "GET", "/liquid-glass/"+asset, "", nil, "")
-		if w.Code != http.StatusOK || w.Body.Len() == 0 {
-			t.Fatalf("embedded asset %s: HTTP %d", asset, w.Code)
-		}
+	if w := requestTest(t, m, "GET", "/liquid-glass/glass.js", "", nil, ""); w.Code != http.StatusNotFound {
+		t.Fatalf("removed renderer is still served: HTTP %d", w.Code)
 	}
 }
 

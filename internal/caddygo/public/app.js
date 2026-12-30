@@ -64,27 +64,36 @@ function showAuth(mode,error=''){
   $('setup-token-row').classList.toggle('hidden',!(setup&&state.setupTokenRequired));
   $('setup-token').required=setup&&state.setupTokenRequired;
   $('auth-password').autocomplete=setup?'new-password':'current-password';
-  $('auth-submit').replaceChildren(document.createTextNode(setup?'完成设置':'进入控制台'),Object.assign(document.createElement('span'),{textContent:'→'}));
+  $('auth-submit-label').textContent=setup?'完成设置':'进入控制台';
   $('auth-error').textContent=error;
 }
-function showApp(){
+async function showApp(){
   if($('auth-screen').contains(document.activeElement))document.activeElement.blur();
   $('admin-account-name').textContent=state.username||'—';
   $('auth-screen').classList.add('hidden');$('app').classList.remove('hidden');
   setPage(location.hash.slice(1)||'overview');
+  await refresh();
 }
 async function authSubmit(event){
   event.preventDefault();
+  const button=$('auth-submit'),label=$('auth-submit-label');
+  if(button.disabled)return;
   const setup=!$('confirm-row').classList.contains('hidden');
   const body={username:$('auth-username').value.trim(),password:$('auth-password').value};
   if(setup){body.confirmPassword=$('auth-confirm').value;body.setupToken=$('setup-token').value;}
-  $('auth-submit').disabled=true;$('auth-error').textContent='';
+  button.disabled=true;
+  label.textContent=setup?'正在设置…':'正在登录…';
+  $('auth-error').textContent='';
   try{
     const account=await request(setup?'/api/auth/setup':'/api/auth/login',{method:'POST',body:JSON.stringify(body)});
     state.username=account.username||'';
-    $('auth-form').reset();$('auth-password').type='password';showApp();await refresh();
-  }catch(error){$('auth-error').textContent=error.message;}
-  finally{$('auth-submit').disabled=false;}
+    $('auth-form').reset();setPasswordVisible(false);
+  }catch(error){$('auth-error').textContent=error.message;return;}
+  finally{
+    label.textContent=setup?'完成设置':'进入控制台';
+    button.disabled=false;
+  }
+  await showApp();
 }
 async function boot(){
   try{
@@ -97,7 +106,7 @@ async function boot(){
     }
     if(status.setupRequired)return showAuth('setup');
     if(!status.authenticated)return showAuth('login');
-    showApp();await refresh();
+    await showApp();
   }catch(error){showAuth('login',error.message);}
 }
 function scheme(site){return site.listenScheme||'https';}
@@ -169,7 +178,7 @@ function renderSites(){
   $('no-results').classList.toggle('hidden',!state.listeners.length||!!visible.length);
   visible.forEach(group=>{
     const all=groups().find(g=>g.port===group.port);
-    const box=document.createElement('section');box.className='listener glass';
+    const box=document.createElement('section');box.className='listener surface';
     const heading=document.createElement('div');heading.className='listener-head';
     const active=all.sites.filter(s=>s.effectiveEnabled??s.enabled).length,collapsed=state.collapsed.has(group.port)&&!query;
     const title=document.createElement('button');title.className='listener-title';title.setAttribute('aria-expanded',String(!collapsed));
@@ -268,7 +277,7 @@ function renderRedirects(){
   $('redirect-empty').classList.toggle('hidden',!!rules.length);
   $('redirect-no-results').classList.toggle('hidden',!rules.length||!!visible.length);
   visible.forEach(site=>{
-    const row=document.createElement('article');row.className='redirect-rule glass';
+    const row=document.createElement('article');row.className='redirect-rule surface';
     const cert=certStatus(site);
     row.innerHTML=`<div class="redirect-source"><small>来源</small><strong>${esc(scheme(site).toUpperCase())} · ${port(site)}</strong><b>${esc(site.domain)}</b></div><span class="route-arrow">→</span><div class="redirect-target"><small>跳转至</small><strong>${esc(site.redirectUrl)}</strong><small>${site.preserveUri?'保留路径及参数':'固定目标网址'}${site.note?' · '+esc(site.note):''}</small></div><div class="redirect-status">${tag(site.redirectCode,'neutral')}${tag(cert.label,cert.kind)}</div><div class="route-state"><button type="button" class="switch ${site.enabled?'on':''}" role="switch" aria-checked="${site.enabled}" aria-label="${site.enabled?'停用':'启用'}重定向"><span></span></button><span>${site.enabled?(site.effectiveEnabled===false?'端口停用':'启用'):'停用'}</span></div><div class="row-actions"></div>`;
     row.querySelector('.switch').onclick=()=>updateSiteEnabled(site,!site.enabled);
@@ -320,7 +329,7 @@ function renderProviders(){
   const configs={cloudflare:['CF_API_TOKEN'],alidns:['ALIYUN_ACCESS_KEY_ID','ALIYUN_ACCESS_KEY_SECRET'],tencentcloud:['TENCENTCLOUD_SECRET_ID','TENCENTCLOUD_SECRET_KEY']};
   const container=$('provider-list');container.replaceChildren();
   state.providers.forEach(p=>{
-    const card=document.createElement('article');card.className='provider-card glass';
+    const card=document.createElement('article');card.className='provider-card surface';
     card.innerHTML=`<span class="metric-icon ${p.name==='cloudflare'?'blue':p.name==='alidns'?'violet':'cyan'}">⌁</span><h2>${esc(providerLabels[p.name]||p.name)}</h2><p class="muted">DNS-01 · A / AAAA</p>${(configs[p.name]||[]).map(v=>`<code>${v}</code>`).join('')}<div class="provider-actions">${tag(p.configured?'已填写':'未配置',p.configured?'':'off')}</div>`;
     card.querySelector('.provider-actions').append(actionButton(p.configured?'更新凭据':'填写凭据',()=>openProvider(p.name)));
     container.append(card);
@@ -516,7 +525,9 @@ $('account-editor').addEventListener('close',()=>{$('account-form').reset();$('a
 $('account-form').addEventListener('submit',async event=>{
   event.preventDefault();
   const button=$('account-save'),error=$('account-error');
-  button.disabled=true;error.textContent='';
+  if(button.disabled)return;
+  const idleLabel=button.textContent;
+  button.disabled=true;button.textContent='正在保存…';error.textContent='';
   const data={username:$('account-username').value.trim(),currentPassword:$('account-current-password').value,newPassword:$('account-new-password').value,confirmPassword:$('account-confirm-password').value};
   try{
     const account=await request('/api/account',{method:'PUT',body:JSON.stringify(data)});
@@ -525,10 +536,14 @@ $('account-form').addEventListener('submit',async event=>{
   }catch(e){
     if(e.status===401){showAuth('login','登录已过期，请重新登录。');return;}
     error.textContent=e.message;
-  }finally{button.disabled=false;}
+  }finally{button.textContent=idleLabel;button.disabled=false;}
 });
 $('job-zone').oninput=()=>{state.jobZoneEdited=true;};$('job-domain').oninput=()=>{if(!state.jobZoneEdited)$('job-zone').value='';};
-$('password-toggle').onclick=()=>{const input=$('auth-password');input.type=input.type==='password'?'text':'password';$('password-toggle').setAttribute('aria-label',input.type==='text'?'隐藏密码':'显示密码');};
+function setPasswordVisible(visible){
+  $('auth-password').type=visible?'text':'password';
+  $('password-toggle').setAttribute('aria-label',visible?'隐藏密码':'显示密码');
+}
+$('password-toggle').onclick=()=>setPasswordVisible($('auth-password').type==='password');
 $('logout').onclick=$('settings-logout').onclick=async()=>{try{await request('/api/auth/logout',{method:'POST'});showAuth('login');}catch(error){message(error.message,true);}};
 let sensitiveAction=null;
 function openSensitive(title,description,action){
@@ -667,13 +682,13 @@ function managedStatus(entry){
 function renderManagedCertificates(){
   const list=$('managed-certificates');list.replaceChildren();
   if(!state.certificates.length){
-    const empty=document.createElement('div');empty.className='empty glass';
+    const empty=document.createElement('div');empty.className='empty surface';
     empty.innerHTML='<div class="empty-icon">♧</div><h2>申请你的第一张独立证书</h2><p>可直接申请泛域名证书，无需先添加反代规则。</p><button class="button primary">＋ 申请证书</button>';
     empty.querySelector('button').onclick=()=>openCertificate();list.append(empty);return;
   }
   state.certificates.forEach(entry=>{
     const c=entry.certificate||{},status=managedStatus(entry);
-    const card=document.createElement('article');card.className='managed-cert glass';
+    const card=document.createElement('article');card.className='managed-cert surface';
     card.innerHTML=`<div class="managed-cert-header"><div class="cert-identity"><span class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>${esc(entry.domain)}</strong><small>${entry.domain.startsWith('*.')?'泛域名证书':'单域名证书'} · DNS-01</small></div></div><div class="cert-identity-actions">${tag(status.label,status.kind)}<button class="switch ${entry.enabled?'on':''}" role="switch" aria-checked="${entry.enabled}" aria-label="${entry.enabled?'停用':'启用'}自动续期"><span></span></button></div></div>
       <div class="cert-facts"><div><small>生效时间</small><strong>${esc(certificateDate(c.startsAt))}</strong></div><div><small>到期时间</small><strong>${esc(certificateDate(c.expiresAt))}</strong></div><div><small>剩余期限</small><strong>${c.expiresAt?esc(c.daysRemaining)+' 天':'—'}</strong></div><div><small>签发机构 / DNS</small><strong>${esc(c.issuer||(!state.realCertificates&&state.mode==='preview'?'本地 CA':entry.issuer==='zerossl'?'ZeroSSL':'Let’s Encrypt'))}</strong><small>${esc(providerLabels[entry.provider])}</small></div></div>
       <div class="managed-cert-footer"><span class="muted">${esc(c.message||'等待签发')}</span><div class="cert-row-actions"></div></div>`;
@@ -759,10 +774,11 @@ $('provider-form').onsubmit=async event=>{
     if(pending){navigate(pending.page);if(pending.dialog)$(pending.dialog).showModal();}
   }catch(error){$('provider-error').textContent=error.message;}finally{$('provider-save').disabled=false;}
 };
-boot();
+boot().then(()=>{
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+});
 let polling=false;
 setInterval(async()=>{
   if(document.hidden||$('app').classList.contains('hidden')||document.querySelector('dialog[open]')||polling)return;
   polling=true;try{await refresh();}finally{polling=false;}
 },5000);
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});

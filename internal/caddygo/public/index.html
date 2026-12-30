@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#edf2ff">
+  <meta name="theme-color" content="#edf1f7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="CaddyGo">
@@ -13,38 +13,30 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
 </head>
 <body>
-  <section id="auth-screen" class="auth-screen hidden">
-    <div class="auth-layout glass">
-      <div class="auth-visual">
-        <div class="brand"><span class="brand-mark"><img src="/icon-192.png?v=4" alt="" width="43" height="43"></span><div><span class="brand-name">CaddyGo</span><small class="app-version"></small></div></div>
-        <div class="auth-orbit"><div class="orbit-ring orbit-one"></div><div class="orbit-ring orbit-two"></div><div class="auth-core"><img src="/icon-512.png?v=4" alt="" width="135" height="135"></div><span class="orbit-dot"></span></div>
-        <div class="visual-copy"><h2>你的网络。<br>尽在掌握。</h2><p>反向代理 · HTTPS 证书 · 动态 DNS</p></div>
+  <section id="auth-screen" class="auth-screen hidden" aria-labelledby="auth-title">
+    <div class="auth-card surface">
+      <div class="brand auth-brand"><span class="brand-mark"><img src="/icon-192.png?v=4" alt="" width="43" height="43"></span><div><span class="brand-name">CaddyGo</span><small class="app-version"></small></div></div>
+      <div class="auth-heading">
+        <h1 id="auth-title">欢迎回来</h1>
+        <p id="auth-subtitle" class="subtitle">请输入管理员账号和密码。</p>
       </div>
-      <div class="auth-card">
-        <div class="brand auth-mobile-brand"><span class="brand-mark"><img src="/icon-192.png?v=4" alt="" width="43" height="43"></span><div><span class="brand-name">CaddyGo</span><small class="app-version"></small></div></div>
-        <div class="auth-heading">
-          <span class="lock-badge"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span>
-          <h1 id="auth-title">欢迎回来</h1>
-          <p id="auth-subtitle" class="subtitle">请输入管理员账号和密码。</p>
-        </div>
-        <form id="auth-form">
-          <label>管理员账号<input id="auth-username" required autocomplete="username" placeholder="请输入账号"></label>
-          <label>密码<div class="password-field"><input id="auth-password" type="password" required autocomplete="current-password" placeholder="请输入密码"><button type="button" id="password-toggle" class="icon-button password-toggle" aria-label="显示密码"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div></label>
-          <label id="confirm-row">确认密码<input id="auth-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码"></label>
-          <label id="setup-token-row" class="hidden">初始化令牌<input id="setup-token" type="password" autocomplete="off"></label>
-          <p id="auth-error" class="auth-error" role="alert"></p>
-          <button class="button primary auth-submit" id="auth-submit" type="submit">进入控制台 <span aria-hidden="true">→</span></button>
-        </form>
-        <div class="auth-foot"><span class="small-dot"></span> 本地管理控制台</div>
-      </div>
+      <form id="auth-form">
+        <label>管理员账号<input id="auth-username" required autocomplete="username" placeholder="请输入账号"></label>
+        <label>密码<div class="password-field"><input id="auth-password" type="password" required autocomplete="current-password" placeholder="请输入密码"><button type="button" id="password-toggle" class="icon-button password-toggle" aria-label="显示密码"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div></label>
+        <label id="confirm-row">确认密码<input id="auth-confirm" type="password" autocomplete="new-password" placeholder="再次输入密码"></label>
+        <label id="setup-token-row" class="hidden">初始化令牌<input id="setup-token" type="password" autocomplete="off"></label>
+        <p id="auth-error" class="auth-error" role="alert"></p>
+        <button class="button primary auth-submit" id="auth-submit" type="submit"><span id="auth-submit-label">进入控制台</span><span aria-hidden="true">→</span></button>
+      </form>
     </div>
   </section>
 
   <div id="app" class="workspace hidden">
     <button id="nav-backdrop" class="nav-backdrop" type="button" aria-label="关闭菜单" tabindex="-1"></button>
-    <aside id="sidebar" class="sidebar glass">
+    <aside id="sidebar" class="sidebar surface">
       <div class="brand"><span class="brand-mark"><img src="/icon-192.png?v=4" alt="" width="43" height="43"></span><div><span class="brand-name">CaddyGo</span><small>网络控制台 · <span class="app-version"></span></small></div></div>
       <nav class="navigation" aria-label="控制台">
         <button class="nav-item active" data-page="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><span>总览</span></button>
@@ -63,69 +55,69 @@
     </aside>
 
     <main class="main-content">
-      <div class="mobile-header glass">
+      <div class="mobile-header surface">
         <button id="mobile-menu-toggle" class="icon-button mobile-menu-toggle" type="button" aria-label="打开菜单" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <div class="brand mobile-brand"><span class="brand-mark"><img src="/icon-192.png?v=4" alt="" width="43" height="43"></span><div><span class="brand-name">CaddyGo</span><small class="app-version"></small></div></div>
       </div>
       <header class="page-header">
-        <div><div class="page-kicker" id="page-kicker">控制台</div><h1 id="page-title">总览</h1><p id="page-description">管理你的网络服务。</p></div>
+        <div><h1 id="page-title">总览</h1><p id="page-description">管理你的网络服务。</p></div>
         <div class="header-status"><span class="presence-dot"></span><span id="header-status-text">正在连接</span></div>
       </header>
 
       <section id="page-overview" class="page">
         <div class="metric-grid">
-          <button class="metric glass" data-jump="proxy"><div class="metric-icon blue"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></div><span>反向代理规则</span><strong id="metric-sites">0</strong><small id="metric-sites-caption">0 条已启用</small></button>
-          <button class="metric glass" data-jump="proxy"><div class="metric-icon violet"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/><circle cx="12" cy="12" r="9"/></svg></div><span>监听端口</span><strong id="metric-ports">0</strong><small>按端口管理路由</small></button>
-          <button class="metric glass" data-jump="certs"><div class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></div><span>HTTPS 证书</span><strong id="metric-certs">0</strong><small id="metric-certs-caption">0 张有效证书</small></button>
-          <button class="metric glass" data-jump="ddns"><div class="metric-icon cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg></div><span>动态 DNS 任务</span><strong id="metric-ddns">0</strong><small id="metric-ddns-caption">0 条已启用</small></button>
+          <button class="metric surface" data-jump="proxy"><div class="metric-icon blue"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></div><span>反向代理规则</span><strong id="metric-sites">0</strong><small id="metric-sites-caption">0 条已启用</small></button>
+          <button class="metric surface" data-jump="proxy"><div class="metric-icon violet"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/><circle cx="12" cy="12" r="9"/></svg></div><span>监听端口</span><strong id="metric-ports">0</strong><small>按端口管理路由</small></button>
+          <button class="metric surface" data-jump="certs"><div class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></div><span>HTTPS 证书</span><strong id="metric-certs">0</strong><small id="metric-certs-caption">0 张有效证书</small></button>
+          <button class="metric surface" data-jump="ddns"><div class="metric-icon cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg></div><span>动态 DNS 任务</span><strong id="metric-ddns">0</strong><small id="metric-ddns-caption">0 条已启用</small></button>
         </div>
         <div class="overview-grid">
-          <section class="panel glass"><div class="panel-header"><div><h2>监听端口</h2><p>每个端口可配置多条域名转发规则</p></div><button class="button secondary" data-jump="proxy">管理规则 →</button></div><div id="overview-ports" class="summary-list"></div></section>
-          <section class="panel glass"><div class="panel-header"><div><h2>快捷操作</h2><p>配置网络服务</p></div></div><div class="quick-list"><button id="quick-add" class="quick-action"><span class="quick-icon blue">＋</span><span><strong>添加监听端口</strong><small>在端口下管理子规则</small></span><span class="quick-arrow">›</span></button><button id="quick-ddns" class="quick-action"><span class="quick-icon cyan">↻</span><span><strong>创建 DDNS</strong><small>同步公网 IPv4 / IPv6</small></span><span class="quick-arrow">›</span></button><button class="quick-action" data-jump="providers"><span class="quick-icon violet">⌁</span><span><strong>DNS 服务商</strong><small>查看 API 凭据配置</small></span><span class="quick-arrow">›</span></button></div></section>
+          <section class="panel surface"><div class="panel-header"><div><h2>监听端口</h2><p>每个端口可配置多条域名转发规则</p></div><button class="button secondary" data-jump="proxy">管理规则 →</button></div><div id="overview-ports" class="summary-list"></div></section>
+          <section class="panel surface"><div class="panel-header"><div><h2>快捷操作</h2><p>配置网络服务</p></div></div><div class="quick-list"><button id="quick-add" class="quick-action"><span class="quick-icon blue">＋</span><span><strong>添加监听端口</strong><small>在端口下管理子规则</small></span><span class="quick-arrow">›</span></button><button id="quick-ddns" class="quick-action"><span class="quick-icon cyan">↻</span><span><strong>创建 DDNS</strong><small>同步公网 IPv4 / IPv6</small></span><span class="quick-arrow">›</span></button><button class="quick-action" data-jump="providers"><span class="quick-icon violet">⌁</span><span><strong>DNS 服务商</strong><small>查看 API 凭据配置</small></span><span class="quick-arrow">›</span></button></div></section>
         </div>
       </section>
 
       <section id="page-proxy" class="page hidden">
-        <div class="toolbar glass"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="site-search" type="search" placeholder="搜索名称、域名、上游或端口" aria-label="搜索反代规则"></div><div class="toolbar-actions"><button class="button secondary" id="expand-all">收起全部</button><button class="button primary" id="add">＋ 添加监听端口</button></div></div>
-        <section id="empty" class="empty glass hidden"><div class="empty-icon">＋</div><h2>还没有监听端口</h2><p>创建一个 HTTP 或 HTTPS 监听端口，再添加域名和上游地址。</p><button class="button primary" id="empty-add">添加监听端口</button></section>
+        <div class="toolbar surface"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="site-search" type="search" placeholder="搜索名称、域名、上游或端口" aria-label="搜索反代规则"></div><div class="toolbar-actions"><button class="button secondary" id="expand-all">收起全部</button><button class="button primary" id="add">＋ 添加监听端口</button></div></div>
+        <section id="empty" class="empty surface hidden"><div class="empty-icon">＋</div><h2>还没有监听端口</h2><p>创建一个 HTTP 或 HTTPS 监听端口，再添加域名和上游地址。</p><button class="button primary" id="empty-add">添加监听端口</button></section>
         <p id="no-results" class="muted hidden">没有匹配的规则。</p><div id="sites" class="listener-list"></div>
       </section>
 
       <section id="page-redirect" class="page hidden">
-        <div class="toolbar glass"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="redirect-search" type="search" placeholder="搜索来源域名、目标网址或端口" aria-label="搜索重定向"></div><button class="button primary" id="redirect-add">＋ 添加重定向</button></div>
-        <section id="redirect-empty" class="empty glass hidden"><div class="empty-icon">↗</div><h2>暂无重定向规则</h2><p>将一个域名的访问自动跳转至指定网址。</p><button class="button primary" id="redirect-empty-add">添加重定向</button></section>
+        <div class="toolbar surface"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="redirect-search" type="search" placeholder="搜索来源域名、目标网址或端口" aria-label="搜索重定向"></div><button class="button primary" id="redirect-add">＋ 添加重定向</button></div>
+        <section id="redirect-empty" class="empty surface hidden"><div class="empty-icon">↗</div><h2>暂无重定向规则</h2><p>将一个域名的访问自动跳转至指定网址。</p><button class="button primary" id="redirect-empty-add">添加重定向</button></section>
         <p id="redirect-no-results" class="muted hidden">没有匹配的重定向规则。</p>
         <div id="redirect-list" class="listener-list"></div>
       </section>
 
       <section id="page-certs" class="page hidden">
-        <div class="info-banner glass"><span class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>自动 HTTPS 已内置</strong><p>启用 HTTPS 后优先复用已管理的证书，其余域名自动申请及续期，并自动重定向 HTTP。</p></div></div>
-        <div class="toolbar glass"><div><h2>SSL / TLS 证书</h2><p class="muted">独立申请泛域名或单域名证书，自动续期</p></div><button class="button primary" id="cert-add">＋ 申请证书</button></div>
+        <div class="info-banner surface"><span class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>自动 HTTPS 已内置</strong><p>启用 HTTPS 后优先复用已管理的证书，其余域名自动申请及续期，并自动重定向 HTTP。</p></div></div>
+        <div class="toolbar surface"><div><h2>SSL / TLS 证书</h2><p class="muted">独立申请泛域名或单域名证书，自动续期</p></div><button class="button primary" id="cert-add">＋ 申请证书</button></div>
         <div id="managed-certificates" class="managed-cert-list"></div>
-        <div class="panel glass"><div class="panel-header"><div><h2>HTTPS 规则证书状态</h2><p>查看每条规则使用的证书、复用来源和到期时间</p></div></div><div id="certificate-list" class="table-list"></div></div>
+        <div class="panel surface"><div class="panel-header"><div><h2>HTTPS 规则证书状态</h2><p>查看每条规则使用的证书、复用来源和到期时间</p></div></div><div id="certificate-list" class="table-list"></div></div>
       </section>
 
       <section id="page-ddns" class="page hidden">
-        <div class="toolbar glass"><div><h2>动态 DNS 任务</h2><p class="muted">每 5 分钟检查公网 IP，变化时更新 A / AAAA。</p></div><button class="button primary" id="ddns-add">＋ 添加任务</button></div>
+        <div class="toolbar surface"><div><h2>动态 DNS 任务</h2><p class="muted">每 5 分钟检查公网 IP，变化时更新 A / AAAA。</p></div><button class="button primary" id="ddns-add">＋ 添加任务</button></div>
         <p class="hint hidden" id="ddns-mode">当前运行模式已关闭真实 DDNS 更新。</p>
-        <div id="ddns-empty" class="empty glass hidden"><div class="empty-icon">↻</div><h2>暂无 DDNS 任务</h2><p>添加 DNS 记录以自动同步公网地址。</p></div><section id="ddns-jobs" class="table-list glass"></section>
+        <div id="ddns-empty" class="empty surface hidden"><div class="empty-icon">↻</div><h2>暂无 DDNS 任务</h2><p>添加 DNS 记录以自动同步公网地址。</p></div><section id="ddns-jobs" class="table-list surface"></section>
       </section>
 
       <section id="page-providers" class="page hidden">
-        <div class="info-banner glass"><span class="metric-icon violet">⌁</span><div><strong>DNS API 凭据</strong><p>证书 DNS-01 与 DDNS 共用凭据。填写对应服务商的受限 API 密钥即可使用。</p></div></div>
+        <div class="info-banner surface"><span class="metric-icon violet">⌁</span><div><strong>DNS API 凭据</strong><p>证书 DNS-01 与 DDNS 共用凭据。填写对应服务商的受限 API 密钥即可使用。</p></div></div>
         <div id="provider-list" class="provider-grid"></div>
       </section>
 
       <section id="page-access" class="page hidden">
-        <div class="toolbar glass"><div><h2>IP 访问控制</h2><p class="muted">配置固定 IP 黑白名单与自动封禁规则，绑定监听端口或子规则。</p></div><div class="access-toolbar-actions"><button class="button secondary" id="access-add">＋ IP 名单</button><button class="button primary" id="access-auto-add">＋ 自动封禁规则</button></div></div>
-        <div id="access-empty" class="empty glass hidden"><div class="empty-icon">⊘</div><h2>暂无访问控制规则</h2><p>可创建固定 IP 名单，或自定义访问频率与自动封禁时长。</p></div>
-        <div id="access-list" class="table-list glass"></div>
+        <div class="toolbar surface"><div><h2>IP 访问控制</h2><p class="muted">配置固定 IP 黑白名单与自动封禁规则，绑定监听端口或子规则。</p></div><div class="access-toolbar-actions"><button class="button secondary" id="access-add">＋ IP 名单</button><button class="button primary" id="access-auto-add">＋ 自动封禁规则</button></div></div>
+        <div id="access-empty" class="empty surface hidden"><div class="empty-icon">⊘</div><h2>暂无访问控制规则</h2><p>可创建固定 IP 名单，或自定义访问频率与自动封禁时长。</p></div>
+        <div id="access-list" class="table-list surface"></div>
       </section>
 
       <section id="page-settings" class="page hidden">
-        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>管理员账号</h2><p>当前登录账号 <strong id="admin-account-name">—</strong></p></div><button class="button secondary" id="account-edit">修改账号密码</button></div></div>
-        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>配置导入与导出</h2><p>备份所有管理配置，包括账号、代理、重定向、证书申请、DNS 凭据、DDNS 和黑白名单。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div><p class="muted backup-note">备份含敏感凭据，请妥善保存。证书文件及环境变量需另行备份。</p></div>
-        <div class="panel glass settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral" id="settings-caddy-version">内置</span></div><p class="muted" id="settings-mode"></p></div>
+        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>管理员账号</h2><p>当前登录账号 <strong id="admin-account-name">—</strong></p></div><button class="button secondary" id="account-edit">修改账号密码</button></div></div>
+        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>配置导入与导出</h2><p>备份所有管理配置，包括账号、代理、重定向、证书申请、DNS 凭据、DDNS 和黑白名单。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div><p class="muted backup-note">备份含敏感凭据，请妥善保存。证书文件及环境变量需另行备份。</p></div>
+        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral" id="settings-caddy-version">内置</span></div><p class="muted" id="settings-mode"></p></div>
         <button class="button secondary settings-logout" id="settings-logout">退出登录</button>
       </section>
       <p id="message" class="message hidden" role="status"></p>
@@ -276,7 +268,5 @@
     <div class="dialog-actions"><button class="button secondary provider-cancel" type="button">取消</button><button class="button primary" id="provider-save" type="submit">保存凭据</button></div>
   </form></dialog>
   <dialog id="cert-details"><section class="dialog-card"><div class="dialog-head"><div><h2>证书明细</h2><p id="detail-domain"></p></div><button class="icon-button" type="button" id="detail-close" aria-label="关闭">×</button></div><div id="detail-fields" class="certificate-details"></div><div class="dialog-actions"><button type="button" class="button secondary" id="detail-dismiss">关闭</button></div></section></dialog>
-  <script src="/app.js"></script>
-  <script type="module" src="/liquid-glass/glass.js"></script>
 </body>
 </html>

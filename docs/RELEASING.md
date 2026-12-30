@@ -2,7 +2,7 @@
 
 ## 本地开发
 
-Go 1.27.5 或更高补丁版本为开发基线。面板和内置 Caddy 在同一进程运行。根目录 `main.go` 是启动入口，`internal/caddygo/` 包含面板、内置代理、测试及随二进制嵌入的 `public/` 网页。仅修改前端组件时才需要 Node.js 22.12+ 和 npm。
+Go 1.27.5 或更高补丁版本为开发基线。面板和内置 Caddy 在同一进程运行。根目录 `main.go` 是启动入口，`internal/caddygo/` 包含面板、内置代理、测试及随二进制嵌入的 `public/` 网页。
 
 ```bash
 go version
@@ -18,14 +18,7 @@ bash scripts/check.sh
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o .local/data/caddygo .
 ```
 
-前端组件由 `frontend/` 构建，生成物与许可证都提交到 `internal/caddygo/public/liquid-glass/`：
-
-```bash
-npm --prefix frontend ci
-npm --prefix frontend run build
-```
-
-升级组件库时核对 `internal/caddygo/app.go` 中的内联样式 CSP 哈希。统一检查包含 Go vet、带竞态检测的测试、Python 发布测试以及 JavaScript 和 Shell 语法检查。
+统一检查包含 Go vet、带竞态检测的测试、Python 发布测试以及 JavaScript 和 Shell 语法检查。有 Node.js 时，脚本会检查面板 JavaScript 的语法。
 
 涉及安装、升级、备份、系统服务或实际 Caddy 的变更需要隔离容器验证。以下命令使用已提交的 HEAD 和历史迁移标签 `v1.0.0`，需要 Docker Buildx：
 

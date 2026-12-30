@@ -16,8 +16,6 @@ python3 -m unittest discover -s tests -p 'test_release.py' -v
 if command -v node >/dev/null; then
   node --check internal/caddygo/public/app.js
   node --check internal/caddygo/public/sw.js
-  node --check frontend/glass.js
-  node --check internal/caddygo/public/liquid-glass/glass.js
 fi
 for script in install.sh push.sh scripts/*.sh; do
   bash -n "$script"
