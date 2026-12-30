@@ -190,6 +190,7 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("PUT /api/settings", m.updateRuntimeSettings)
 	api.HandleFunc("GET /api/sites", m.listSites)
 	api.HandleFunc("POST /api/sites", m.createSite)
+	api.HandleFunc("POST /api/sites/batch", m.batchSites)
 	api.HandleFunc("PUT /api/sites/{id}", m.updateSite)
 	api.HandleFunc("DELETE /api/sites/{id}", m.deleteSite)
 	api.HandleFunc("POST /api/sites/{id}/certificate", m.retryCert)

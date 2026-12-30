@@ -224,3 +224,34 @@ sudo systemctl start caddygo
 - HTTPS 反代面板时设置 `CADDYGO_SECURE_COOKIE=1`。首次配置前仅在可信网络开放管理面板，可选设置初始化令牌。
 - 升级须备份账号、站点、DDNS、环境和 Caddy 自身的证书存储。旧版 JSON 账号、站点和 DDNS 数据自动迁移到 SQLite，降级到 Flask 前恢复旧版匹配的备份。
 - [安全审查及验证范围](../SECURITY.md)。
+
+## 在一个监听端口下批量添加反代
+
+进入「反向代理」，在目标监听旁点「批量导入」。每行填写域名、带协议和端口的上游、可选 on/off（省略时开启）、备注（有备注时须写状态）。例如：
+
+```text
+nas.example.org http://127.0.0.1:8123 off 家庭存储
+app.example.org https://localhost:9443 on 应用
+```
+
+可下载当前端口模板并导入 UTF-8 JSON。示例只适用于已有的 HTTPS 8899 监听。
+
+```json
+{"listenPort":8899,"listenScheme":"https","rules":[
+  {"domain":"nas.example.org","upstream":"127.0.0.1:8123","upstreamProtocol":"http","enabled":false,"note":"家庭存储"}
+]}
+```
+
+可选 dnsProvider 填已配置的 DNS 服务商标识。不会新增 DDNS 任务。检查预览后确认，已存在的同端口域名（包括停用的规则）或批内冲突会阻止整批写入。最多 1 MB，合计最多 500 个站点。实际端口绑定与 Caddy 加载在确认时执行。失败时检查报错，若提示代理回滚失败应立即核对内核状态。
+
+### Lucky 旧版规则转换
+
+参考 [Web 服务说明](https://www.lucky666.cn/docs/modules/web/) 和公开旧版的 [配置序列化](https://github.com/gdy666/lucky/blob/4f2ab33c6e17082e07f234443cdd5c1ad2f24a73/config/config.go)、[反代字段](https://github.com/gdy666/lucky/blob/4f2ab33c6e17082e07f234443cdd5c1ad2f24a73/config/reverseproxy.go)。仅验证过合成样本。请勿上传完整备份、凭据或证书。仅在本地提取一个监听组，保留如下字段：
+
+```json
+{"ReverseProxyRuleList":[{"ListenPort":8899,"EnableTLS":true,"Enable":true,"ProxyList":[
+  {"Domains":["nas.example.org","home.example.org"],"Locations":["http://localhost:8123"],"Enable":false,"Remark":"示例"}
+]}]}
+```
+
+浏览器拆分域名，以父子 Enable 同时为真决定启用。ListenPort 和 EnableTLS 必须与目标监听匹配，上游须明确协议和端口。未验证新版备份容器。其他格式请按上述模板逐项转换。默认代理、绑定地址、同端口双协议、多上游、路径、认证、过滤和自定义请求头等无法自动迁移。依赖这些设置的服务应先以停用状态导入，复核并补齐保护后再启用。

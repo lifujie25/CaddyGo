@@ -437,3 +437,7 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #3158c
 .app-version {font-variant-numeric:tabular-nums;}
 
 .backup-note {margin-top:12px;}
+
+#batch-text, #batch-result {width:100%;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto;font-size:14px}
+#batch-text {padding:10px;background:transparent;color:inherit;border:1px solid #8997ad;border-radius:8px}
+#batch-template {cursor:pointer;text-decoration:underline}

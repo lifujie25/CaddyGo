@@ -280,7 +280,7 @@ func (m *manager) applySites(next []site, persist bool) error {
 func (m *manager) applyProxyConfig(next []site, groups []listener, persist bool) error {
 	return m.applyProxyConfigAndJobs(next, groups, persist, nil, false)
 }
-func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persist bool, jobs []ddnsJob, force bool) error {
+func (m *manager) validateProxyPlan(next []site, groups []listener) error {
 	if err := validateSites(next); err != nil {
 		return err
 	}
@@ -305,6 +305,14 @@ func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persis
 			return fmt.Errorf("%s 缺少 DNS API 凭据", s.DNSProvider)
 		}
 	}
+	return nil
+}
+
+func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persist bool, jobs []ddnsJob, force bool) error {
+	if err := m.validateProxyPlan(next, groups); err != nil {
+		return err
+	}
+
 	if !m.skip {
 		adapted, err := m.enginePayloadFor(next, groups, m.requests)
 		if err != nil {

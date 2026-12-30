@@ -196,7 +196,7 @@ function renderSites(){
     const actions=document.createElement('div');actions.className='listener-actions';
     const toggle=document.createElement('button');toggle.className='switch listener-switch '+(all.enabled?'on':'');toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(all.enabled));toggle.setAttribute('aria-label',all.enabled?'停用监听端口':'启用监听端口');toggle.innerHTML='<span></span>';
     toggle.onclick=()=>mutate(`/api/listeners/${group.port}`,'PUT',{enabled:!all.enabled},'监听端口状态已更新');
-    actions.append(actionButton('端口设置',()=>openGroup(all)),actionButton('＋ 子规则',()=>openEditor(null,all)),iconButton('delete','删除监听端口',()=>{if(confirm(`确定删除端口 ${all.port} 及其 ${all.sites.length} 条子规则？`))mutate(`/api/listeners/${all.port}`,'DELETE',undefined,'监听端口已删除');},'delete'));
+    actions.append(actionButton('端口设置',()=>openGroup(all)),actionButton('＋ 子规则',()=>openEditor(null,all)),actionButton('批量导入',()=>openBatch(all)),iconButton('delete','删除监听端口',()=>{if(confirm(`确定删除端口 ${all.port} 及其 ${all.sites.length} 条子规则？`))mutate(`/api/listeners/${all.port}`,'DELETE',undefined,'监听端口已删除');},'delete'));
     const identity=document.createElement('div');identity.className='listener-identity';
     const check=actionButton('公网检测',()=>openPortCheck(all),'port-check-button');
     check.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9c4 5 4 13 0 18-4-5-4-13 0-18Z"/></svg><span>公网检测</span>`;
@@ -933,3 +933,90 @@ setInterval(async()=>{
   if(document.hidden||$('app').classList.contains('hidden')||document.querySelector('dialog[open]')||polling)return;
   polling=true;try{await refresh();}finally{polling=false;}
 },5000);
+
+function batchTarget(domain,url,enabled,note){
+  const match=typeof url==='string'&&/^(https?):\/\/([^/?#@\s]+)\/?$/.exec(url);
+  if(!match)throw Error('上游须为 http(s)://主机:端口，不支持路径或凭据');
+  return {domain,upstream:match[2],upstreamProtocol:match[1],enabled,note};
+}
+function batchPayload(text,listener){
+  text=text.trim();
+  if(!text.startsWith('{')){
+    const rules=text.split(/\r?\n/).map((line,i)=>{
+      const [domain,url,status='on',...note]=line.trim().split(/\s+/);
+      try{
+        if(!['on','off'].includes(status))throw Error('状态应为 on 或 off');
+        return batchTarget(domain,url,status==='on',note.join(' '));
+      }catch(e){throw Error('第 '+(i+1)+' 行：'+e.message);}
+    });
+    return {...listener,rules};
+  }
+  let input;
+  try{input=JSON.parse(text);}catch{throw Error('JSON 格式错误，请检查模板');}
+  function only(obj,keys){
+    if(!obj||Object.keys(obj).some(k=>!keys.includes(k)))throw Error('存在不支持的字段，请按模板转换。认证、IP/UA 过滤、路径、负载均衡等不能自动迁移。');
+  }
+  if('ReverseProxyRuleList' in input){
+    only(input,['ReverseProxyRuleList']);
+    const groups=input.ReverseProxyRuleList;
+    if(!Array.isArray(groups)||groups.length!==1)throw Error('请仅保留一个脱敏的 Lucky 监听组');
+    const g=groups[0];
+    only(g,['ListenPort','EnableTLS','Enable','ProxyList','RuleName','RuleKey']);
+    if(typeof g.EnableTLS!=='boolean'||typeof g.Enable!=='boolean'||!Array.isArray(g.ProxyList))throw Error('Lucky 监听配置不完整');
+    const rules=g.ProxyList.flatMap((row,i)=>{
+      only(row,['Domains','Locations','Enable','Remark','Key']);
+      if(!Array.isArray(row.Locations)||row.Locations.length!==1||!Array.isArray(row.Domains)||!row.Domains.length||typeof row.Enable!=='boolean')throw Error('Lucky 第 '+(i+1)+' 条须包含域名、单一上游及启停状态');
+      return row.Domains.map(domain=>batchTarget(domain,row.Locations[0],g.Enable&&row.Enable,row.Remark));
+    });
+    input={listenPort:g.ListenPort,listenScheme:g.EnableTLS?'https':'http',rules};
+  }
+  only(input,['listenPort','listenScheme','rules']);
+  if(input.listenPort!==listener.listenPort||input.listenScheme!==listener.listenScheme)throw Error('请切换到与文件端口及协议一致的监听组');
+  if(!Array.isArray(input.rules))throw Error('缺少规则数组');
+  input.rules.forEach((row,i)=>{
+    try{only(row,['domain','upstream','upstreamProtocol','enabled','note','dnsProvider']);}
+    catch(e){throw Error('第 '+(i+1)+' 条：'+e.message);}
+  });
+  return input;
+}
+function openBatch(group){
+  const dialog=$('batch-editor'),area=$('batch-text'),file=$('batch-file'),result=$('batch-result'),apply=$('batch-apply'),preview=$('batch-preview');
+  const listener={listenPort:group.port,listenScheme:group.scheme};
+  $('batch-title').textContent='批量导入 · '+group.scheme.toUpperCase()+' :'+group.port;
+  $('batch-template').href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify({...listener,rules:[batchTarget('nas.example.org','http://localhost:8080',false,'示例')]},null,2));
+  let pending;
+  function clear(){pending=null;apply.disabled=true;result.textContent='';}
+  area.value=file.value='';clear();
+  area.oninput=clear;
+  file.onchange=async()=>{
+    clear();
+    const f=file.files[0];
+    if(!f)return;
+    area.value='';
+    if(f.size>1048576){result.textContent='文件超过 1 MB';return;}
+    area.disabled=preview.disabled=file.disabled=true;
+    $('batch-close').disabled=true;dialog.oncancel=e=>e.preventDefault();
+    try{area.value=await f.text();clear();}catch{result.textContent='读取文件失败';}
+    finally{area.disabled=preview.disabled=file.disabled=$('batch-close').disabled=false;dialog.oncancel=null;}
+  };
+  dialog.onclose=()=>{pending=null;area.value=file.value=result.textContent='';};
+  $('batch-close').onclick=()=>dialog.close();
+  async function run(save){
+    preview.disabled=apply.disabled=area.disabled=file.disabled=$('batch-close').disabled=true;
+    dialog.oncancel=e=>e.preventDefault();
+    try{
+      const body=save?pending:JSON.stringify(batchPayload(area.value,listener));
+      const rows=await request('/api/sites/batch'+(save?'?apply=true':''),{method:'POST',body});
+      if(save){
+        dialog.close();state.collapsed.delete(group.port);$('site-search').value='';
+        message('已添加 '+rows.length+' 条子规则');await refresh();return;
+      }
+      result.textContent='将添加 '+rows.length+' 条'+(group.enabled===false?'（监听已停用）':'')+'\n'+rows.map(s=>[s.enabled?'开启':'关闭',s.domain,'→',s.upstreamProtocol+'://'+s.upstream,s.dnsProvider||'',s.note].join(' ')).join('\n');
+      pending=body;apply.disabled=false;
+    }catch(e){result.textContent=e.message;}
+    finally{preview.disabled=area.disabled=file.disabled=$('batch-close').disabled=false;dialog.oncancel=null;}
+  }
+  preview.onclick=()=>run(false);
+  apply.onclick=()=>run(true);
+  dialog.showModal();
+}

@@ -146,6 +146,22 @@
     </form>
   </dialog>
 
+  <dialog id="batch-editor">
+    <div class="dialog-card">
+      <div class="dialog-head"><div><h2 id="batch-title"></h2><p>仅追加，存在错误时整批取消。请勿上传完整备份或密钥。</p></div></div>
+      <label>每行填写域名、上游、可选启停和备注，空格分隔
+        <textarea id="batch-text" rows="6" placeholder="nas.example.org https://localhost:9443 off 家庭存储"></textarea>
+      </label>
+      <label>也可导入模板或脱敏的 Lucky 旧版单组 JSON<input type="file" id="batch-file" accept=".txt,.json"></label>
+      <a id="batch-template" download="rules.json">下载当前监听的 JSON 模板</a>
+      <pre id="batch-result" role="status"></pre>
+      <div class="dialog-actions">
+        <button class="button secondary" id="batch-close">取消</button>
+        <button class="button secondary" id="batch-preview">预览</button>
+        <button class="button primary" id="batch-apply" disabled>确认添加</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="editor">
     <form id="site-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="dialog-title">添加子规则</h2><p id="site-address-preview">配置域名和目标服务</p></div><button class="icon-button cancel-edit" type="button" aria-label="关闭">×</button></div>
