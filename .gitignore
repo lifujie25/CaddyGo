@@ -60,3 +60,4 @@ certificates/
 caddygo-config-*.json
 caddygo-config.json
 caddygo-sites.json
+*.mmdb

@@ -29,9 +29,10 @@ type totals struct {
 }
 type trafficBucket struct {
 	totals
-	Paths, Sources, Codes counts
-	Delays                [33]int64
-	Registers             [1024]byte
+	Paths, Sources, Codes       counts
+	Countries, Cities, Networks counts
+	Delays                      [33]int64
+	Registers                   [1024]byte
 }
 
 func addCount(c *counts, k string, n int64, limit int) {
@@ -52,6 +53,17 @@ func addCount(c *counts, k string, n int64, limit int) {
 	(*c)[k] += n
 }
 func (b *trafficBucket) add(s accessSample) {
+	if l := s.Location; l != nil {
+		if l.Country != "" {
+			addCount(&b.Countries, l.Country, 1, 256)
+		}
+		if l.City != "" {
+			addCount(&b.Cities, l.City, 1, 32)
+		}
+		if l.ASN != "" {
+			addCount(&b.Networks, l.ASN, 1, 32)
+		}
+	}
 	b.Requests++
 	b.In += s.In
 	b.Out += s.Out
@@ -80,6 +92,15 @@ func (b *trafficBucket) add(s accessSample) {
 	}
 }
 func (b *trafficBucket) merge(x *trafficBucket) {
+	for k, n := range x.Countries {
+		addCount(&b.Countries, k, n, 256)
+	}
+	for k, n := range x.Cities {
+		addCount(&b.Cities, k, n, 128)
+	}
+	for k, n := range x.Networks {
+		addCount(&b.Networks, k, n, 128)
+	}
 	b.Requests += x.Requests
 	b.In += x.In
 	b.Out += x.Out
@@ -430,6 +451,9 @@ func (m *manager) getTraffic(w http.ResponseWriter, r *http.Request) {
 	result["step"] = step
 	result["series"] = series
 	result["summary"] = all.summary()
+	result["countries"] = all.Countries
+	result["cities"] = all.Cities
+	result["networks"] = all.Networks
 	result["codes"] = all.Codes
 	result["paths"] = all.Paths
 	result["sources"] = all.Sources

@@ -28,6 +28,7 @@ import (
 var assets embed.FS
 
 type manager struct {
+	geo                                        geoState
 	traffic                                    trafficState
 	mu, ddnsMu                                 sync.Mutex
 	data, certStorage, panelPort, version      string
@@ -163,6 +164,7 @@ func newManagerWithSettings(data, port string, settings runtimeSettings) (*manag
 		}
 	}
 
+	m.initGeo()
 	return m, nil
 }
 
@@ -199,6 +201,9 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("PUT /api/sites/{id}", m.updateSite)
 	api.HandleFunc("DELETE /api/sites/{id}", m.deleteSite)
 	api.HandleFunc("POST /api/sites/{id}/certificate", m.retryCert)
+	api.HandleFunc("GET /api/geo", m.geoInfo)
+	api.HandleFunc("PUT /api/geo", m.geoSettings)
+	api.HandleFunc("POST /api/geo/{kind}", m.uploadGeo)
 	api.HandleFunc("GET /api/traffic", m.getTraffic)
 	api.HandleFunc("PUT /api/traffic", m.setTraffic)
 	api.HandleFunc("GET /api/status", m.caddyStatus)
@@ -247,7 +252,8 @@ func (m *manager) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != "GET" && r.Method != "HEAD" {
 			contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-			if contentType != "application/json" || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+			upload := r.Method == "POST" && strings.HasPrefix(r.URL.Path, "/api/geo/") && contentType == "application/octet-stream"
+			if (!upload && contentType != "application/json") || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 				fail(w, 403, "请求必须来自面板并使用 JSON")
 				return
 			}
@@ -331,6 +337,7 @@ func Run(version string) error {
 	var workers sync.WaitGroup
 	if !m.skip {
 		workers.Go(func() { m.trafficLoop(ctx) })
+		workers.Go(func() { m.geoLoop(ctx) })
 	}
 	workers.Go(func() { m.certLoop(ctx) })
 	workers.Go(func() { m.ddnsLoop(ctx) })

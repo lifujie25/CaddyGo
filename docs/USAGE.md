@@ -265,3 +265,12 @@ app.example.org https://localhost:9443 on 应用
 - 只保存脱敏后的 JSON 行，不保存请求头、响应头、查询串、原始 IP 或正文。路径仍可能含有个人信息，避免在路径中放令牌。保护好数据目录和数据库。代理错误日志默认过滤请求对象。
 - 后台最多排队 256 条，每条原始日志上限 64 KiB，满载跳过并计数。正常约 3 秒或累计 256 KiB 后批量写入，异常退出可能丢失尚未刷盘的数据。SQLite 中按小时聚合，读取进度和汇总在同一事务提交。重启从已提交位置续读，压缩文件不再重放。
 - 数据目录下 access-logs 按 UTC 日期或约 1 MiB 轮转，旧段 gzip 压缩，默认保留 7 天、总量 64 MiB，可选 1–90 天、4–4096 MiB。后台定期清理，轮转时可短暂超过容量。容量只约束日志文件，SQLite 汇总另按天删除，数据库页可能保留供后续复用。升级到本功能后数据库版本为 7，回退旧程序前请恢复升级前的匹配数据库备份。
+
+## GeoIP（可选）
+
+在「总览 → GeoIP」分别选择 Country、ASN、City。默认全部关闭，发布包和镜像不含 MMDB。启用后仅在访问分析处理新记录时本地查询，历史数据不补算。国家、城市和 ASN 在排行下拉框查看。城市仅为估算，不代表用户精确位置。
+
+- 本地上传模式支持对应类型的合法 GeoLite2 或 GeoIP2 MMDB，最大 192 MiB。请自行确认许可并定期更新。仅在可信 HTTPS 或本机面板上传。
+- 官方更新模式读取服务端环境变量 `CADDYGO_MAXMIND_ACCOUNT_ID`、`CADDYGO_MAXMIND_LICENSE_KEY`，请用受保护的环境文件或部署系统的密钥管理功能注入，不写入仓库、命令行或浏览器。面板不提供凭据读取接口。选择官方更新即授权从 MaxMind 下载相应 GeoLite2 数据。启动、主动更新或每 6 小时检查版本。遵守[官方更新说明](https://dev.maxmind.com/geoip/updating-databases/)及[使用限制](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/)，避免反复触发下载。
+- 文件保存在数据目录 geoip 下。校验结构、类型和构建日期后同目录替换。内存映射，最多缓存 4096 个 IP 的查询结果。关闭取消更新、停止查询并清空缓存，清理按钮删除对应库。作为保守策略，运行中按构建日期满 29 天清理 GeoLite2，包含已关闭的库。若服务长期停机，请自行按许可清理旧文件及备份。
+- 测试可设置 `CADDYGO_TEST_COUNTRY_FIXTURE` 指向 [MaxMind 公开测试库](https://github.com/maxmind/MaxMind-DB/tree/main/test-data) GeoIP2-Country-Test.mmdb，再执行检查。测试文件不随项目分发。

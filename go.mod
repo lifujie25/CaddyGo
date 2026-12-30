@@ -15,6 +15,7 @@ require (
 	github.com/libdns/tencentcloud v1.4.3
 	golang.org/x/crypto v0.62.0
 	golang.org/x/net v0.65.0
+	github.com/oschwald/maxminddb-golang/v2 v2.10.1
 	modernc.org/sqlite v1.64.0
 )
 

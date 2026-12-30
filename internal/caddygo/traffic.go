@@ -221,7 +221,7 @@ func (m *manager) trafficLoop(ctx context.Context) {
 			if !opts.Enabled {
 				continue
 			}
-			sample, ok := parseAccessLine(entry.line, entry.Port, t.key)
+			sample, ok := parseAccessLine(entry.line, entry.Port, t.key, &m.geo)
 			if !ok {
 				t.dropped.Add(1)
 				continue

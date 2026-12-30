@@ -16,6 +16,7 @@ import (
 // Only this projection can enter an aggregation batch. Never persist the
 // decoded request, raw line, parser error context or a cleartext client IP.
 type accessSample struct {
+	Location                     *geoLocation `json:",omitempty"`
 	Second                       int64
 	Domain, Path, Source, Method string
 	Port, Status                 int
@@ -25,7 +26,7 @@ type accessSample struct {
 	HasVisitor                   bool
 }
 
-func parseAccessLine(line []byte, port int, key [32]byte) (accessSample, bool) {
+func parseAccessLine(line []byte, port int, key [32]byte, geo ...*geoState) (accessSample, bool) {
 	var record struct {
 		TS       float64
 		Status   int
@@ -80,6 +81,11 @@ func parseAccessLine(line []byte, port int, key [32]byte) (accessSample, bool) {
 		mac.Write(ip.Unmap().AsSlice())
 		copy(s.Visitor[:], mac.Sum(nil))
 		s.HasVisitor = true
+		if len(geo) > 0 {
+			if loc := geo[0].lookup(ip.Unmap()); loc != (geoLocation{}) {
+				s.Location = &loc
+			}
+		}
 	}
 	return s, true
 }

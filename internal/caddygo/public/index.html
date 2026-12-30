@@ -72,7 +72,7 @@
           <button class="metric surface" data-jump="ddns"><div class="metric-icon cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg></div><span>动态 DNS 任务</span><strong id="metric-ddns">0</strong><small id="metric-ddns-caption">0 条已启用</small></button>
         </div>
         <section class="surface panel" id="traffic">
-          <div class="panel-header"><div><h2>访问分析</h2><p id="traffic-state">默认关闭 · 仅在本地汇总</p></div><button class="button secondary" id="traffic-settings">统计设置</button></div>
+          <div class="panel-header"><div><h2>访问分析</h2><p id="traffic-state">默认关闭 · 仅在本地汇总</p></div><div class="traffic-filters"><button class="button secondary" id="geo-settings">GeoIP</button><button class="button secondary" id="traffic-settings">统计设置</button></div></div>
           <div id="traffic-data" class="hidden">
             <div class="traffic-filters">
               <select aria-label="统计时间" id="traffic-hours"><option value="24">最近 24 小时</option><option value="168">近 7 天</option><option value="720">近 30 天</option></select>
@@ -82,7 +82,7 @@
             <div id="traffic-cards"></div>
             <div class="traffic-charts">
               <div><div class="traffic-heading"><h3>访问趋势</h3><select id="traffic-measure" aria-label="趋势指标"><option value="Requests">请求数</option><option value="Visitors">估算访客</option><option value="Out">出站流量</option></select></div><div id="traffic-plot"></div><p id="traffic-point" class="muted"></p></div>
-              <div><div class="traffic-heading"><h3>排行</h3><select id="traffic-dimension" aria-label="排行维度"><option value="paths">热门路径</option><option value="sources">来源域名</option><option value="codes">状态码</option></select></div><div id="traffic-list"></div></div>
+              <div><div class="traffic-heading"><h3>排行</h3><select id="traffic-dimension" aria-label="排行维度"><option value="paths">热门路径</option><option value="sources">来源域名</option><option value="codes">状态码</option><option value="countries">国家或地区</option><option value="networks">ASN</option><option value="cities">城市估算</option></select></div><div id="traffic-list"></div></div>
             </div>
             <p class="muted">访客按 IP 估算，包含爬虫。排行最多显示 10 项，路径和来源为近似值。时间按 UTC 分组。</p>
           </div>
@@ -162,6 +162,13 @@
     </form>
   </dialog>
 
+  <dialog id="geo-dialog"><div class="dialog-card">
+    <div class="dialog-head"><div><h2>GeoIP 数据库</h2><p>仅分析开启访问统计后的新流量。城市结果仅供参考。</p></div><button class="icon-button" id="geo-close" aria-label="关闭">×</button></div>
+    <p class="muted">可上传合法的 MMDB（不超过 192 MiB），或在服务端配置 MaxMind 凭据后选择官方更新。启用前请确认符合 <a href="https://www.maxmind.com/en/geolite2/eula" target="_blank" rel="noopener">GeoLite2 许可</a>。旧版 GeoLite2 会自动清理。</p>
+    <div id="geo-slots"></div>
+    <p class="muted">This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com/" target="_blank" rel="noopener">MaxMind</a>（仅在使用时）。</p>
+    <p id="geo-error" role="alert" class="auth-error"></p>
+  </div></dialog>
   <dialog id="traffic-dialog"><form id="traffic-form" class="dialog-card">
     <div class="dialog-head"><div><h2>访问统计</h2><p>仅记录方法、路径、来源域名、匿名访客标识和请求指标。路径中请勿包含密钥。</p></div></div>
     <label>采集范围<select id="traffic-mode"><option value="off">关闭</option><option value="all">全部站点（含新增）</option><option value="some">指定站点</option></select></label>
