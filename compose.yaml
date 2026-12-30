@@ -3,6 +3,8 @@ services:
     image: lifj25/caddygo:latest
     container_name: caddygo
     restart: unless-stopped
-    network_mode: host # 管理面板端口 7080
+    network_mode: host
+    environment:
+      CADDYGO_PORT: "7080" # 管理面板端口，可直接修改
     volumes:
       - ./data:/data # 左侧为宿主机目录，右侧为容器数据目录

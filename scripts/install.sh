@@ -144,6 +144,7 @@ if [[ "$legacy_managed" == 1 ]] && systemctl is-active --quiet caddy.service; th
 fi
 [[ ! -f "$APP_DIR/caddy-manager" || -L "$APP_DIR/caddy-manager" ]] || cp -a "$APP_DIR/caddy-manager" "$backup_dir/caddy-manager.before-manager"
 [[ ! -f "$APP_DIR/caddy-manager.db" || -L "$APP_DIR/caddy-manager.db" ]] || cp -a "$APP_DIR/caddy-manager.db" "$backup_dir/caddy-manager.db.before-manager"
+[[ ! -f "$APP_DIR/caddygo-settings.json" || -L "$APP_DIR/caddygo-settings.json" ]] || cp -a "$APP_DIR/caddygo-settings.json" "$backup_dir/caddygo-settings.json.before-manager"
 if [[ -d "$APP_DIR/certificates" && ! -L "$APP_DIR/certificates" ]]; then
   cp -a "$APP_DIR/certificates" "$backup_dir/certificates.before-manager"
 fi
@@ -232,10 +233,12 @@ for service in "$SERVICE_NAME"; do
 done
 # systemd Type=simple is active before Go has necessarily bound its socket.
 # Poll the actual panel response instead of treating process creation as success.
-python3 - "$ENV_FILE" <<'PYREADY'
+python3 - "$ENV_FILE" "$APP_DIR/caddygo-settings.json" <<'PYREADY'
 import json
+import os
 from pathlib import Path
 import shlex
+import stat
 import sys
 import time
 import urllib.request
@@ -253,20 +256,31 @@ if host in ('', '0.0.0.0', '::'):
     host = '::1' if host == '::' else '127.0.0.1'
 if ':' in host:
     host = '[' + host + ']'
-port = int(settings.get('CADDYGO_PORT', settings.get('CADDY_MANAGER_PORT', '7080')))
-url = f'http://{host}:{port}/api/auth/status'
+fallback = int(settings.get('CADDYGO_PORT', settings.get('CADDY_MANAGER_PORT', '7080')))
+preferred = fallback
+try:
+    with os.fdopen(os.open(sys.argv[2], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as runtime:
+        if stat.S_ISREG(os.fstat(runtime.fileno()).st_mode):
+            runtime_settings = json.loads(runtime.read(4096))
+            port = runtime_settings.get('panelPort')
+            if type(port) is int and 1 <= port <= 65535 and runtime_settings.get('panelPortDefault', '') in ('', str(fallback)):
+                preferred = port
+except (AttributeError, OSError, ValueError):
+    pass
+ports = list(dict.fromkeys((preferred, fallback)))
 client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 for _ in range(40):
-    try:
-        with client.open(url, timeout=1) as response:
-            state = json.load(response)
-            if isinstance(state.get('setupRequired'), bool) and isinstance(state.get('authenticated'), bool):
-                break
-    except (OSError, ValueError):
-        pass
+    for port in ports:
+        try:
+            with client.open(f'http://{host}:{port}/api/auth/status', timeout=1) as response:
+                state = json.load(response)
+                if isinstance(state.get('setupRequired'), bool) and isinstance(state.get('authenticated'), bool):
+                    print(f'管理面板：http://{host}:{port}')
+                    sys.exit(0)
+        except (OSError, ValueError):
+            pass
     time.sleep(0.5)
-else:
-    raise SystemExit('管理面板未通过 HTTP 就绪检查')
+raise SystemExit('管理面板未通过 HTTP 就绪检查')
 PYREADY
 systemctl is-active --quiet "$SERVICE_NAME"
 python3 "$SOURCE_DIR/scripts/install_metadata.py" "$SOURCE_DIR" \
@@ -275,5 +289,4 @@ metadata_written=0
 echo "CaddyGo 安装完成。首次访问面板时设置管理员账号和密码。"
 echo "安装版本：$(cat "$APP_DIR/VERSION")；来源与检查状态：$APP_DIR/install-info.json"
 echo "内置代理引擎与面板共用一个服务，已启用开机自启和异常自动重启。"
-echo "面板默认监听：http://127.0.0.1:7080"
 echo "备份目录：$backup_dir"

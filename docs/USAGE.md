@@ -33,27 +33,32 @@ caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyGo/rel
 
 普通域名默认使用 Caddy 自动 HTTPS，需要满足 HTTP-01 或 TLS-ALPN-01 的域名解析和公网端口验证条件。DNS-01 通过修改 TXT 记录完成验证，支持泛域名，并可在内网或 CGNAT 场景申请公开可信证书。代理访问仍取决于实际网络连通性。
 
-「公网检测」从外部节点验证公网出口 IP 对应的 TCP 端口。至少一个节点连接成功显示已开放，全部节点均未连接成功显示未开放；检测服务异常显示检测不可用，节点结果缺失时显示结果不完整。
+「公网检测」通过 Globalping 外部节点验证公网出口 IP 对应的 TCP 端口。至少一个节点连接成功显示已开放，全部节点均未连接成功显示未开放，检测服务异常或节点缺少结果时面板会单独提示。也可在检测窗口打开站长工具，手动检测域名和端口。
 
 | DNS 服务商 | 所需凭据（环境变量） | 证书验证与 DDNS |
 | --- | --- | --- |
 | Cloudflare | `CF_API_TOKEN` | DNS-01、A、AAAA |
 | 阿里云 AliDNS | `ALIYUN_ACCESS_KEY_ID`、`ALIYUN_ACCESS_KEY_SECRET` | DNS-01、A、AAAA |
 | 腾讯云 DNSPod | `TENCENTCLOUD_SECRET_ID`、`TENCENTCLOUD_SECRET_KEY` | DNS-01、A、AAAA |
+| DNSPod.CN | `DNSPOD_TOKEN`，格式 `ID,Token` | DNS-01、A、AAAA |
 
-每个服务商使用一组凭据。Cloudflare 使用限于目标 Zone、含 Zone Read 和 DNS Edit 的 API Token。阿里云使用具有所需 DNS 查询和记录修改权限的 RAM 子账号 AccessKey。腾讯云使用具有所需 DNSPod 查询和修改权限的 CAM 子账号 API 密钥。
+每个服务商使用一组凭据。Cloudflare 使用限于目标 Zone、含 Zone Read 和 DNS Edit 的 API Token。阿里云使用具有所需 DNS 查询和记录修改权限的 RAM 子账号 AccessKey。腾讯云使用具有所需 DNSPod 查询和修改权限的 CAM 子账号 API 密钥。在 DNSPod.CN 创建 API Token 后，选择面板中的「DNSPod.CN」填写对应的 ID 和 Token。
 
 若启用 Cloudflare 橙云或其他上级代理，请将实际代理出口的官方 IP 网段填入 `CADDYGO_TRUSTED_PROXIES` 并重启。直接访问时无需配置；仅信任所配置代理添加的 `X-Forwarded-For`。
 
-Go 版已经内置 Caddy 与三个 DNS 插件，安装或运行面板即可使用，无需另外编译代理引擎。
+Go 版已经内置 Caddy 与 DNS 插件，安装或运行面板即可使用。
 
-在面板「DNS 服务商」页填写对应 API 凭据，凭据保存在权限为 0600 的 SQLite 数据库中，同时供 DNS-01 和 DDNS 使用。未配置时申请证书和添加 DDNS 会提示先填写。也可通过原环境变量方式设置凭据；环境变量变更后重启服务：
+在面板「DNS 服务商」页填写对应 API 凭据，凭据保存在权限为 0600 的 SQLite 数据库中，同时供 DNS-01 和 DDNS 使用。服务商下拉框只列出已配置凭据的服务商。没有任何凭据时，新增 DDNS 或申请独立证书会引导到「DNS 服务商」页，保存凭据后可继续原操作。普通 HTTPS 仍可使用自动 HTTP / TLS 验证。也可通过原环境变量方式设置凭据，变更后重启服务：
 
 ```bash
 sudo systemctl restart caddygo
 ```
 
 服务商页面仅显示凭据配置状态，不回显密钥。在「证书管理」选择申请证书可直接填写 `*.example.com`，并可同时申请根域名证书；无需创建反代站点。泛域名覆盖一级子域名，根域名需要另一张证书。DDNS 只需填写完整记录域名（如 `home.example.com`）并选择 A、AAAA 或同时选择两种类型，解析区域默认按公共后缀规则推断，也可在高级设置手动填写委托子域。任务会通过 HTTPS 公网 IP 服务获取对应协议的出口地址，查询现有记录，仅在值变化时写入，或在记录不存在时创建。同域名的反代规则共享 DDNS 任务，在子规则编辑器可分别启停 IPv4（A）与 IPv6（AAAA），并同步到动态 DNS 列表。请为每个任务分配唯一记录，DNSPod 使用默认线路。多个同名同类型记录出现时任务会报告失败。DDNS 的删除操作仅移除定时任务，DNS 记录需在服务商侧维护。
+
+在「动态 DNS → 取址设置」可分别选择 IPv4、IPv6 的优先查询源。IPv4 支持 IPW、DNSPod、AWS Check IP、3322 和 ipify，IPv6 支持 IPW、DNSPod 和 ipify。优先源不可用时自动尝试备用接口，对应地址族全部失败时保留该类型的 DNS 记录。「运行记录」显示本次进程启动后的最近 50 条结果，包含地址、来源和失败原因。
+
+要直接发布 NAS 网卡上的公网 IPv6，可在「取址设置」填写网卡名，并可按 IPv6 前缀筛选地址。留空时沿用 `CADDYGO_DDNS_IPV6_INTERFACE`。官方 Docker Compose 使用 Host 网络，可直接读取宿主机网卡。HTTPS 查询需要 IPv6 出站路由。发布 AAAA 前请确认目标服务和防火墙允许公网 IPv6 入站。
 
 凭据由服务器管理员管理。如果公网出口使用代理、多 WAN 或内网 NAT，请确认检测到的地址适用于要公布的记录。实际 DDNS 可达性取决于运营商、端口转发和防火墙。
 
@@ -65,7 +70,7 @@ sudo systemctl restart caddygo
 
 Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使用正式 Release 中已经验证的二进制。数据库和证书保存在容器内的 `/data`。镜像启动时自动为不可写的空数据目录设置权限，随后 CaddyGo 以 UID/GID 65532 运行。
 
-新安装可使用仓库提供的 [compose.yaml](../compose.yaml)：
+官方 Docker 部署使用 Linux Host 网络。管理面板和反代直接监听宿主机端口，IPv6 取址可以读取 NAS 的网卡。用仓库提供的 [compose.yaml](../compose.yaml) 启动：
 
 ```bash
 curl -fLO https://raw.githubusercontent.com/lifujie25/CaddyGo/main/compose.yaml
@@ -83,18 +88,7 @@ volumes:
 
 首次访问 `http://服务器IP:7080` 时直接设置管理员账号和密码。首次配置完成前请仅在可信网络开放管理面板，也可自行设置可选的 `CADDYGO_SETUP_TOKEN`。
 
-`7080` 为管理面板端口。Compose 中的 `80`（HTTP、自动 HTTPS 跳转及 HTTP-01 验证）、`443`（HTTPS）、`443/udp`（HTTP/3，可选）为反代监听端口示例，请根据面板中实际使用的监听端口增删或修改。自定义监听端口可添加对应映射，例如 `"8899:8899"`。
-
-更新镜像时，在同一 Compose 目录运行以下命令，继续使用原数据目录。
-
-```bash
-docker compose pull
-docker compose up -d
-```
-
-### Linux Host 网络模式
-
-如需从面板动态添加监听端口，可使用宿主机网络，直接监听对应端口。使用 `network_mode: host` 时无需配置 `ports`。
+需要自定义管理端口时，直接在 `compose.yaml` 中改 `CADDYGO_PORT`。以下为 NAS 示例：
 
 ```yaml
 services:
@@ -102,11 +96,22 @@ services:
     image: lifj25/caddygo:latest
     network_mode: host
     restart: unless-stopped
+    environment:
+      CADDYGO_PORT: "17080"
     volumes:
-      - ./data:/data
+      - /vol1/1000/docker/caddygo:/data
 ```
 
-访问 `http://服务器IP:7080`。CaddyGo 以 UID 65532 运行，监听 80、443 等特权端口需要宿主机提供对应绑定权限。确保所用端口未被其他服务占用。桥接网络的双架构部署已通过自动化验收，Host 模式的实际可用性需在目标宿主机验证。
+执行 `docker compose up -d` 后，可通过 `http://服务器IP:17080` 访问。面板的「系统设置 → 运行设置」会自动显示部署端口，也可在这里保存新端口，在重启容器后启用。以后修改 Compose 的 `CADDYGO_PORT` 并重新创建容器时，新部署端口优先。如果用 Lucky 等反向代理，记得同步更新上游端口。
+
+直接在面板添加反代端口。CaddyGo 以 UID 65532 运行，监听 80、443 等特权端口时，宿主机需允许该进程绑定这些端口。确保所用端口未被 NAS 的其他服务占用。
+
+更新镜像时，在同一 Compose 目录运行以下命令，继续使用原数据目录。
+
+```bash
+docker compose pull
+docker compose up -d
+```
 
 ## 单文件运行和升级
 
@@ -138,6 +143,7 @@ sudo ./scripts/install.sh
 /opt/caddy-manager/
 ├── caddy-manager
 ├── caddy-manager.db     # SQLite 数据库
+├── caddygo-settings.json # 保存后的面板端口及取址设置
 └── certificates/       # Caddy 证书、私钥及 ACME 账户
 ```
 
@@ -150,14 +156,14 @@ sudo ./scripts/install.sh
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `CADDYGO_HOST` | `127.0.0.1` | 面板监听地址 |
-| `CADDYGO_PORT` | `7080` | 面板监听端口 |
+| `CADDYGO_PORT` | `7080` | 面板初始监听端口，也在已保存端口无法绑定时用于恢复访问 |
 | `CADDYGO_DATA` | 程序所在目录 | 面板数据目录 |
 | `CADDYGO_CERT_STORAGE` | 数据目录/certificates | 内置引擎证书存储 |
 | `CADDYGO_SECURE_COOKIE` | `0` | 面板经 HTTPS 访问时设置为 1 |
 | `CADDYGO_SETUP_TOKEN` | 空 | 可选，设置后首次配置需输入该令牌 |
 | `CADDYGO_TRUSTED_PROXIES` | 空 | 上级代理的可信 IP/CIDR（逗号或空格分隔），用于真实客户端 IP 访问控制 |
 
-不要把 `caddy-manager.db`、旧版 JSON、备份文件、环境文件或私钥提交到 Git 仓库。
+不要把 `caddy-manager.db`、`caddygo-settings.json`、旧版 JSON、备份文件、环境文件或私钥提交到 Git 仓库。
 
 ## 修改管理员账号和密码
 
@@ -180,8 +186,8 @@ sudo ./scripts/install.sh
 | 方式 | 保存的内容 |
 | --- | --- |
 | 面板导出配置 | 账号及密码哈希、规则、证书申请配置、DDNS 任务、IP 名单和数据库中的 DNS 凭据 |
-| `scripts/backup.sh` | SQLite、证书及 ACME 账户文件、环境文件 |
-| 安装脚本的自动备份 | 升级前存在的程序、SQLite、证书目录、版本记录、环境及服务配置 |
+| `scripts/backup.sh` | SQLite、运行设置、证书及 ACME 账户文件、环境文件 |
+| 安装脚本的自动备份 | 升级前存在的程序、SQLite、运行设置、证书目录、版本记录、环境及服务配置 |
 
 面板 JSON 导出包含敏感凭据，不能代替证书及环境文件备份。命令行备份也不包含程序和 systemd 服务文件，整机恢复时请另行保存。
 
@@ -200,7 +206,7 @@ sudo systemctl start caddygo
 ### 恢复面板数据和程序
 
 1. 保存当前程序、数据和配置，把选定归档解压到临时目录，核对版本及恢复范围。
-2. 停止服务，保留当前数据目录，恢复匹配的程序、SQLite、证书目录和环境及服务配置。默认以 `caddy` 运行，保持数据库及环境文件权限为 `0600`。
+2. 停止服务，保留当前数据目录，恢复匹配的程序、SQLite、运行设置、证书目录和环境及服务配置。默认以 `caddy` 运行，保持数据库、运行设置及环境文件权限为 `0600`。
 3. 修改 systemd 文件后运行 `sudo systemctl daemon-reload`，启动服务并核对登录、站点、代理和 HTTPS。
 
 升级脚本在新版本启动失败时会尝试恢复原安装。发布后需要回退时，按以上步骤使用升级前配套备份；卸载工具不能用于回滚。维护和验收流程见[开发与发布](RELEASING.md)。

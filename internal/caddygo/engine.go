@@ -15,6 +15,7 @@ import (
 
 	_ "github.com/caddy-dns/alidns"
 	_ "github.com/caddy-dns/cloudflare"
+	_ "github.com/caddy-dns/dnspod"
 	_ "github.com/caddy-dns/tencentcloud"
 )
 

@@ -13,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/libdns/alidns"
@@ -29,7 +30,7 @@ type dnsAPI interface {
 
 var cfTokenPattern = regexp.MustCompile(`^([A-Za-z0-9_-]{35,50}|cf(ut|at)_[A-Za-z0-9_-]{32,256})$`)
 
-var providerNames = []string{"cloudflare", "alidns", "tencentcloud"}
+var providerNames = []string{"cloudflare", "alidns", "tencentcloud", "dnspod"}
 
 func validProvider(name string) bool {
 	for _, p := range providerNames {
@@ -47,6 +48,8 @@ func providerConfigured(name string) bool {
 		return os.Getenv("ALIYUN_ACCESS_KEY_ID") != "" && os.Getenv("ALIYUN_ACCESS_KEY_SECRET") != ""
 	case "tencentcloud":
 		return os.Getenv("TENCENTCLOUD_SECRET_ID") != "" && os.Getenv("TENCENTCLOUD_SECRET_KEY") != ""
+	case "dnspod":
+		return validLegacyDNSPodToken(os.Getenv("DNSPOD_TOKEN"))
 	}
 	return false
 }
@@ -62,6 +65,8 @@ func dnsProvider(job ddnsJob) dnsAPI {
 		return &aliDNS{job: job, keyID: os.Getenv("ALIYUN_ACCESS_KEY_ID"), secret: os.Getenv("ALIYUN_ACCESS_KEY_SECRET")}
 	case "tencentcloud":
 		return &tencentDNS{job: job, secretID: os.Getenv("TENCENTCLOUD_SECRET_ID"), secretKey: os.Getenv("TENCENTCLOUD_SECRET_KEY")}
+	case "dnspod":
+		return &legacyDNSPod{job: job, token: os.Getenv("DNSPOD_TOKEN")}
 	}
 	return nil
 }
@@ -178,7 +183,24 @@ type ddnsResult struct {
 	State     string `json:"state"`
 	Message   string `json:"message"`
 	IP        string `json:"ip,omitempty"`
+	Source    string `json:"source,omitempty"`
 	CheckedAt string `json:"checkedAt,omitempty"`
+}
+
+type ddnsHistoryEntry struct {
+	Domain string `json:"domain"`
+	Type   string `json:"type"`
+	ddnsResult
+}
+
+func (m *manager) listDDNSHistory(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	history := make([]ddnsHistoryEntry, 0, len(m.ddnsHistory))
+	for i := len(m.ddnsHistory) - 1; i >= 0; i-- {
+		history = append(history, m.ddnsHistory[i])
+	}
+	jsonResponse(w, 200, history)
 }
 
 type ddnsRecordResults map[string]ddnsResult
@@ -510,21 +532,93 @@ func (m *manager) runJob(w http.ResponseWriter, r *http.Request) {
 	fail(w, 404, "启用的 DDNS 任务不存在")
 }
 
-func publicIP(ctx context.Context, recordType string) (netip.Addr, error) {
-	endpoint := "https://api.ipify.org"
-	if recordType == "AAAA" {
-		endpoint = "https://api6.ipify.org"
+type publicIPSource struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	endpoint string
+}
+
+var publicIPSources = map[string][]publicIPSource{
+	"A": {
+		{"ipw", "IPW", "https://4.ipw.cn"},
+		{"dnspod", "DNSPod", "https://ipv4.ddnspod.com"},
+		{"aws", "AWS Check IP", "https://checkip.amazonaws.com"},
+		{"3322", "3322", "https://ip.3322.net"},
+		{"ipify", "ipify", "https://api.ipify.org"},
+	},
+	"AAAA": {
+		{"ipw", "IPW", "https://6.ipw.cn"},
+		{"dnspod", "DNSPod", "https://ipv6.ddnspod.com"},
+		{"ipify", "ipify", "https://api6.ipify.org"},
+	},
+}
+
+func validIPSource(recordType, id string) bool {
+	if id == "" {
+		return true
 	}
+	for _, source := range publicIPSources[recordType] {
+		if source.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func publicIP(ctx context.Context, recordType string) (netip.Addr, error) {
+	ip, _, err := lookupPublicIP(ctx, recordType, "")
+	return ip, err
+}
+
+func lookupPublicIP(ctx context.Context, recordType, preferred string) (netip.Addr, string, error) {
 	network := "tcp4"
 	if recordType == "AAAA" {
 		network = "tcp6"
 	}
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	endpoints := make([]string, 0, len(publicIPSources[recordType]))
+	for _, source := range publicIPSources[recordType] {
+		if source.ID == preferred {
+			endpoints = append(endpoints, source.endpoint)
+			break
+		}
+	}
+	for _, source := range publicIPSources[recordType] {
+		if source.ID != preferred {
+			endpoints = append(endpoints, source.endpoint)
+		}
+	}
+	dialer := &net.Dialer{}
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
 		return dialer.DialContext(ctx, network, address)
 	}}
 	defer transport.CloseIdleConnections()
-	client := http.Client{Timeout: 8 * time.Second, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{
+		Timeout:       3 * time.Second,
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return publicIPFromSources(ctx, client, recordType, endpoints)
+}
+
+func publicIPFromSources(ctx context.Context, client *http.Client, recordType string, endpoints []string) (netip.Addr, string, error) {
+	var failures []error
+	for _, endpoint := range endpoints {
+		if err := ctx.Err(); err != nil {
+			return netip.Addr{}, "", err
+		}
+		ip, err := queryPublicIP(ctx, client, endpoint, recordType)
+		if err == nil {
+			return ip, strings.TrimPrefix(endpoint, "https://"), nil
+		}
+		failures = append(failures, fmt.Errorf("%s: %w", endpoint, err))
+	}
+	if len(failures) == 0 {
+		return netip.Addr{}, "", errors.New("没有可用的公网 IP 查询源")
+	}
+	return netip.Addr{}, "", errors.Join(failures...)
+}
+
+func queryPublicIP(ctx context.Context, client *http.Client, endpoint, recordType string) (netip.Addr, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return netip.Addr{}, err
@@ -534,18 +628,73 @@ func publicIP(ctx context.Context, recordType string) (netip.Addr, error) {
 		return netip.Addr{}, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return netip.Addr{}, errors.New("公网 IP 服务异常")
+	if resp.StatusCode != http.StatusOK {
+		return netip.Addr{}, fmt.Errorf("公网 IP 服务返回 HTTP %d", resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 128))
+	const maxResponse = 128
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
 	if err != nil {
 		return netip.Addr{}, err
 	}
+	if len(raw) > maxResponse {
+		return netip.Addr{}, errors.New("公网 IP 服务返回内容过长")
+	}
 	ip, err := netip.ParseAddr(strings.TrimSpace(string(raw)))
-	if err != nil || ip.Is4In6() || (recordType == "A" && !ip.Is4()) || (recordType == "AAAA" && !ip.Is6()) || !ip.IsGlobalUnicast() || ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) || ip.Zone() != "" {
+	if err != nil || !isPublicIP(ip, recordType) {
 		return netip.Addr{}, errors.New("没有取得有效公网地址")
 	}
 	return ip, nil
+}
+
+var publicIPv6Range = netip.MustParsePrefix("2000::/3")
+
+func isPublicIP(ip netip.Addr, recordType string) bool {
+	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Is4In6() || ip.Zone() != "" {
+		return false
+	}
+	if recordType == "AAAA" {
+		return publicIPv6Range.Contains(ip)
+	}
+	return ip.Is4() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+}
+
+var errNoInterfaceIPv6 = errors.New("指定网卡没有可用的公网 IPv6")
+
+func ddnsPublicIP(ctx context.Context, recordType string, settings runtimeSettings) (netip.Addr, string, error) {
+	if recordType == "AAAA" {
+		name := settings.IPv6Interface
+		if name == "" {
+			name = strings.TrimSpace(configValue("DDNS_IPV6_INTERFACE"))
+		}
+		if name != "" {
+			if err := ctx.Err(); err != nil {
+				return netip.Addr{}, "", err
+			}
+			iface, err := net.InterfaceByName(name)
+			if err != nil || iface.Flags&net.FlagUp == 0 {
+				return netip.Addr{}, "", errNoInterfaceIPv6
+			}
+			addrs, err := iface.Addrs()
+			if err != nil {
+				return netip.Addr{}, "", err
+			}
+			prefix, _ := netip.ParsePrefix(settings.IPv6Prefix)
+			ip, err := publicIPv6FromInterface(addrs, prefix)
+			return ip, name, err
+		}
+		return lookupPublicIP(ctx, recordType, settings.IPv6Source)
+	}
+	return lookupPublicIP(ctx, recordType, settings.IPv4Source)
+}
+
+func publicIPv6FromInterface(addrs []net.Addr, filter netip.Prefix) (netip.Addr, error) {
+	for _, addr := range addrs {
+		prefix, err := netip.ParsePrefix(addr.String())
+		if err == nil && isPublicIP(prefix.Addr(), "AAAA") && (!filter.IsValid() || filter.Contains(prefix.Addr())) {
+			return prefix.Addr(), nil
+		}
+	}
+	return netip.Addr{}, errNoInterfaceIPv6
 }
 
 func updateDNS(ctx context.Context, p dnsAPI, j ddnsJob, ip netip.Addr) (bool, error) {
@@ -630,7 +779,23 @@ func executeDDNSJob(ctx context.Context, job ddnsJob, ips map[string]netip.Addr,
 			if recordType == "AAAA" {
 				family = "IPv6"
 			}
-			s.Message = "未取得公网 " + family + "，记录未修改"
+			err := ipErrors[recordType]
+			var dnsErr *net.DNSError
+			var networkErr net.Error
+			switch {
+			case errors.Is(err, errNoInterfaceIPv6):
+				s.Message = "指定网卡没有可用的公网 IPv6，记录未修改"
+			case errors.Is(err, syscall.ENETUNREACH):
+				s.Message = "公网 " + family + " 查询遇到网络不可达，请检查路由，记录未修改"
+			case errors.As(err, &dnsErr):
+				s.Message = "公网 " + family + " 查询源的域名解析失败，记录未修改"
+			case errors.Is(err, syscall.ECONNREFUSED):
+				s.Message = "公网 " + family + " 查询遇到连接被拒绝，记录未修改"
+			case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkErr) && networkErr.Timeout()):
+				s.Message = "公网 " + family + " 查询超时，记录未修改"
+			default:
+				s.Message = "未取得公网 " + family + "，记录未修改"
+			}
 		} else {
 			s.IP = ip.String()
 			snapshot := job
@@ -671,9 +836,16 @@ func (m *manager) ddnsLoop(ctx context.Context) {
 			}
 		}
 		clear(m.ddnsPending)
+		settings := m.runtimeSettings
 		m.mu.Unlock()
 		ips := map[string]netip.Addr{}
 		ipErrors := map[string]error{}
+		ipSources := map[string]string{}
+		getIP := func(ctx context.Context, recordType string) (netip.Addr, error) {
+			ip, source, err := ddnsPublicIP(ctx, recordType, settings)
+			ipSources[recordType] = source
+			return ip, err
+		}
 		for _, snapshot := range jobs {
 			if !snapshot.Enabled {
 				continue
@@ -683,6 +855,11 @@ func (m *manager) ddnsLoop(ctx context.Context) {
 			}
 			m.ddnsMu.Lock()
 			m.mu.Lock()
+			if !settings.sameDDNS(m.runtimeSettings) {
+				m.mu.Unlock()
+				m.ddnsMu.Unlock()
+				break
+			}
 			current := false
 			for _, j := range m.jobs {
 				if j == snapshot {
@@ -694,7 +871,11 @@ func (m *manager) ddnsLoop(ctx context.Context) {
 			if current {
 				results := ddnsRecordResults{}
 				if m.ddnsEnabled() {
-					results = executeDDNSJob(ctx, snapshot, ips, ipErrors, publicIP, dnsProvider)
+					results = executeDDNSJob(ctx, snapshot, ips, ipErrors, getIP, dnsProvider)
+					for kind, result := range results {
+						result.Source = ipSources[kind]
+						results[kind] = result
+					}
 				} else {
 					for _, recordType := range snapshot.recordTypes() {
 						results[recordType] = ddnsResult{State: "unknown", Message: "真实 DDNS 更新已关闭"}
@@ -703,6 +884,15 @@ func (m *manager) ddnsLoop(ctx context.Context) {
 				m.mu.Lock()
 				previous := m.ddnsStatus[snapshot.ID]
 				m.ddnsStatus[snapshot.ID] = results
+				for _, kind := range snapshot.recordTypes() {
+					if result, ok := results[kind]; ok && result.CheckedAt != "" {
+						m.ddnsHistory = append(m.ddnsHistory, ddnsHistoryEntry{Domain: snapshot.Domain, Type: kind, ddnsResult: result})
+					}
+				}
+				if len(m.ddnsHistory) > 50 {
+					copy(m.ddnsHistory, m.ddnsHistory[len(m.ddnsHistory)-50:])
+					m.ddnsHistory = m.ddnsHistory[:50]
+				}
 				m.mu.Unlock()
 				if m.ddnsEnabled() {
 					for _, recordType := range snapshot.recordTypes() {

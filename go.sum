@@ -164,6 +164,8 @@ github.com/caddy-dns/alidns v1.0.29 h1:HkpuwXML66ZMAqVOEil8FOEAslQGGCtCT/YHjqzo/
 github.com/caddy-dns/alidns v1.0.29/go.mod h1:4xY+zxczZ5eR0PI/LPN5iYtRqMgPgch521+dRHXI7Bc=
 github.com/caddy-dns/cloudflare v0.2.4 h1:h51SY6+JeevBcPtQ6xZxGRakYzbGiOXeJCFowQj/bGg=
 github.com/caddy-dns/cloudflare v0.2.4/go.mod h1:Rge8GoKEa65RIUd1GQ9DmOmnjD9FMztz5yiaKvf351E=
+github.com/caddy-dns/dnspod v0.0.5-0.20260325061251-fb7cc31cc04c h1:6QrvcRisAbWdWGmtiDXCrE3CuB3x7lZbJQ2P3TAIyHM=
+github.com/caddy-dns/dnspod v0.0.5-0.20260325061251-fb7cc31cc04c/go.mod h1:7kJoTsAuTniBbnzgmIgc6S5NyOvZTTpo8WXkV+1Ey4U=
 github.com/caddy-dns/tencentcloud v0.4.3 h1:cN4S6No8bvxmp4DaoI1PCZ7NqzXMP+VNHrmJ63R4+Co=
 github.com/caddy-dns/tencentcloud v0.4.3/go.mod h1:luQaLalADC8E1KVVSdUUi1g4GrPe+9D/Xc4q6ubXUEA=
 github.com/caddyserver/caddy/v2 v2.4.1/go.mod h1:pVJidKm47Cc5VDUrd2VQPSp/d1DzNj2mjg4FQouWEJM=
@@ -665,6 +667,8 @@ github.com/ngdinhtoan/glide-cleanup v0.2.0/go.mod h1:UQzsmiDOb8YV3nOsCxK/c9zPpCZ
 github.com/nkovacs/streamquote v0.0.0-20170412213628-49af9bddb229/go.mod h1:0aYXnNPJ8l7uZxf45rWW1a/uME32OF0rhiYGNQ2oF2E=
 github.com/nlnwa/whatwg-url v0.6.2 h1:jU61lU2ig4LANydbEJmA2nPrtCGiKdtgT0rmMd2VZ/Q=
 github.com/nlnwa/whatwg-url v0.6.2/go.mod h1:x0FPXJzzOEieQtsBT/AKvbiBbQ46YlL6Xa7m02M1ECk=
+github.com/nrdcg/dnspod-go v0.4.0 h1:c/jn1mLZNKF3/osJ6mz3QPxTudvPArXTjpkmYj0uK6U=
+github.com/nrdcg/dnspod-go v0.4.0/go.mod h1:vZSoFSFeQVm2gWLMkyX61LZ8HI3BaqtHZWgPTGKr6KQ=
 github.com/nxadm/tail v1.4.4/go.mod h1:kenIhsEOeOJmVchQTgglprH7qJGnHDVpk1VPCcaMI8A=
 github.com/oklog/oklog v0.3.2/go.mod h1:FCV+B7mhrz4o+ueLpx+KqkyXRGMWOYEvfiXtdGtbWGs=
 github.com/oklog/run v1.0.0/go.mod h1:dlhp/R75TPv97u0XWUtDeV/lRKWPKSdTuV0TZvrmrQA=

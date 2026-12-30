@@ -44,6 +44,7 @@ ddns.json
 /bin/
 
 *.db
+caddygo-settings.json
 *.db-*
 *.sqlite
 *.sqlite-*

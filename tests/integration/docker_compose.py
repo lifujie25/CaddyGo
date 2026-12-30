@@ -1,17 +1,27 @@
 """Test a CaddyGo image in a disposable Docker environment."""
 import argparse
+from contextlib import ExitStack
 import http.client
 import http.cookiejar
 import json
 import os
 from pathlib import Path
 import secrets
+import socket
 import subprocess
 import tempfile
 import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def available_ports(count):
+    with ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket()) for _ in range(count)]
+        for listener in sockets:
+            listener.bind(('127.0.0.1', 0))
+        return [listener.getsockname()[1] for listener in sockets]
 
 
 def main():
@@ -66,31 +76,24 @@ def main():
         test_dir = Path(tmp)
         data_dir = test_dir / 'data'
         data_dir.mkdir(mode=0o700)
-        # Validate the actual distributed Compose file, then use ephemeral loopback
-        # ports and a disposable host directory for the running test.
+        # Validate the distributed Compose file and run it with unused local ports.
         original = ['docker', 'compose', '-p', project, '-f', str(ROOT / 'compose.yaml')]
         config = json.loads(subprocess.check_output(original + ['config', '--format', 'json'],
             cwd=ROOT, env=env, text=True, timeout=30))
         service = config['services']['caddygo']
-        assert {(p['target'], p.get('protocol', 'tcp')) for p in service['ports']} == {
-            (7080, 'tcp'), (80, 'tcp'), (443, 'tcp'), (443, 'udp')}
+        assert service['network_mode'] == 'host' and not service.get('ports')
+        assert service['environment']['CADDYGO_PORT'] == '7080', service['environment']
         [data_mount] = service['volumes']
         assert data_mount['type'] == 'bind' and data_mount['target'] == '/data'
         assert Path(data_mount['source']) == ROOT / 'data', data_mount
         assert not config.get('volumes')
         data_mount['source'] = str(data_dir)
-        service.update(image=args.image, platform=args.platform)
-        for mapping in service['ports']:
-            mapping['host_ip'] = '127.0.0.1'
-            mapping.pop('published', None)
+        service.update(image=args.image, platform=args.platform, container_name=project)
+        panel_port, proxy_port, saved_port, new_default_port = available_ports(4)
+        service['environment'].update(CADDYGO_HOST='127.0.0.1', CADDYGO_PORT=str(panel_port))
         test_config = test_dir / 'compose.json'
         test_config.write_text(json.dumps(config))
         command = ['docker', 'compose', '-p', project, '-f', str(test_config)]
-
-        def published_port(target):
-            address = subprocess.check_output(command + ['port', 'caddygo', str(target)],
-                cwd=ROOT, env=env, text=True, timeout=30).strip()
-            return int(address.rsplit(':', 1)[1])
 
         def compose(*arguments, check=True):
             subprocess.run(command + list(arguments), cwd=ROOT, env=env, check=check, timeout=240)
@@ -102,9 +105,7 @@ def main():
             if not args.local_image:
                 compose('pull')
             started = True
-            compose('up', '-d')
-            panel_port = published_port(7080)
-            proxy_port = published_port(80)
+            compose('up', '-d', '--pull', 'never')
             client = new_client()
             wait_ready(True)
             process_status = subprocess.check_output(
@@ -123,24 +124,40 @@ def main():
             assert not status['setupTokenRequired']
             assert status['version'] == args.version, status
             api('auth/setup', 'POST', {**account, 'confirmPassword': password})
+            settings = api('settings')
+            assert settings['currentPort'] == settings['configuredPort'] == settings['defaultPort'] == panel_port, settings
+            print('PASS: panel uses the Compose port over the host network', flush=True)
             engine = api('status')
             assert engine['embedded'] and engine['caddyVersion'].startswith('v2.'), engine
             print(f"PASS: image initializes with embedded Caddy {engine['caddyVersion']}", flush=True)
             api('sites', 'POST', {'domain': 'compose.example.test', 'listenScheme': 'http',
-                'listenPort': 80, 'kind': 'redirect', 'redirectUrl': 'https://target.example.test/base',
+                'listenPort': proxy_port, 'kind': 'redirect', 'redirectUrl': 'https://target.example.test/base',
                 'redirectCode': 302, 'preserveUri': True, 'enabled': True})
             check_redirect()
-            print('PASS: published web port serves configured redirect', flush=True)
-            compose('up', '-d', '--force-recreate')
-            # Docker assigns new ephemeral host ports when recreating the container.
-            panel_port = published_port(7080)
-            proxy_port = published_port(80)
+            print('PASS: direct host listener serves configured redirect', flush=True)
+            settings = api('settings', 'PUT', {'panelPort': saved_port})
+            assert settings['restartRequired'] and settings['configuredPort'] == saved_port, settings
+            compose('restart')
+            panel_port = saved_port
             client = new_client()
             wait_ready(False)
             api('auth/login', 'POST', account)
+            settings = api('settings')
+            assert settings['currentPort'] == panel_port and not settings['restartRequired'], settings
+            print('PASS: panel port saved in the app takes effect after restart', flush=True)
+
+            service['environment']['CADDYGO_PORT'] = str(new_default_port)
+            test_config.write_text(json.dumps(config))
+            compose('up', '-d', '--pull', 'never')
+            panel_port = new_default_port
+            client = new_client()
+            wait_ready(False)
+            api('auth/login', 'POST', account)
+            settings = api('settings')
+            assert settings['currentPort'] == settings['defaultPort'] == panel_port and not settings['restartRequired'], settings
             assert any(site['domain'] == 'compose.example.test' for site in api('sites'))
             check_redirect()
-            print('PASS: bind-mounted data survives container recreation with working routing', flush=True)
+            print('PASS: changed Compose port is applied and bind-mounted data survives recreation', flush=True)
             succeeded = True
         finally:
             if not succeeded:

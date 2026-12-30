@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	github.com/caddy-dns/alidns v1.0.29
 	github.com/caddy-dns/cloudflare v0.2.4
+	github.com/caddy-dns/dnspod v0.0.5-0.20260325061251-fb7cc31cc04c
 	github.com/caddy-dns/tencentcloud v0.4.3
 	github.com/caddyserver/caddy/v2 v2.11.9
 	github.com/caddyserver/certmagic v0.25.6
@@ -84,6 +85,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nlnwa/whatwg-url v0.6.2 // indirect
+	github.com/nrdcg/dnspod-go v0.4.0 // indirect
 	github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58 // indirect
 	github.com/pires/go-proxyproto v0.15.0 // indirect
 	github.com/pkg/errors v0.9.1 // indirect

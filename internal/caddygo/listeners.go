@@ -247,7 +247,7 @@ func (m *manager) changeListener(w http.ResponseWriter, r *http.Request, op stri
 		if in.AccessPolicyID != nil {
 			g.AccessPolicyID = *in.AccessPolicyID
 		}
-		if strconv.Itoa(g.Port) == m.panelPort && (op == "create" || g.Port != oldPort) {
+		if m.isPanelPort(g.Port) && (op == "create" || g.Port != oldPort) {
 			fail(w, 400, "监听端口与管理面板端口冲突")
 			return
 		}

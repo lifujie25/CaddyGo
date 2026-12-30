@@ -185,6 +185,8 @@ func certificateIssuer(r certificateRequest, preview bool) map[string]any {
 	case "tencentcloud":
 		dns["SecretId"] = "{env.TENCENTCLOUD_SECRET_ID}"
 		dns["SecretKey"] = "{env.TENCENTCLOUD_SECRET_KEY}"
+	case "dnspod":
+		dns["api_token"] = "{env.DNSPOD_TOKEN}"
 	}
 	issuer := map[string]any{"module": "acme", "ca": certificateCA(r), "challenges": map[string]any{"dns": map[string]any{"provider": dns}}}
 	if r.Email != "" {

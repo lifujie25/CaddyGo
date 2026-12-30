@@ -18,5 +18,9 @@ if systemctl is-active --quiet caddy-manager.service; then
   echo "请先停止 CaddyGo 服务以获得一致的数据库及证书备份。" >&2
   exit 1
 fi
-tar -czf "$archive" -C / "${DATA_DIR#/}/caddy-manager.db" "${CERT_STORAGE#/}" "${ENV_FILE#/}"
+paths=("${DATA_DIR#/}/caddy-manager.db" "${CERT_STORAGE#/}" "${ENV_FILE#/}")
+if [[ -f "$DATA_DIR/caddygo-settings.json" && ! -L "$DATA_DIR/caddygo-settings.json" ]]; then
+  paths+=("${DATA_DIR#/}/caddygo-settings.json")
+fi
+tar -czf "$archive" -C / "${paths[@]}"
 echo "$archive"

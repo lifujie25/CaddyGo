@@ -197,6 +197,8 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 					b.WriteString("    tls {\n        dns alidns {\n            access_key_id {env.ALIYUN_ACCESS_KEY_ID}\n            access_key_secret {env.ALIYUN_ACCESS_KEY_SECRET}\n        }\n    }\n")
 				case "tencentcloud":
 					b.WriteString("    tls {\n        dns tencentcloud {\n            secret_id {env.TENCENTCLOUD_SECRET_ID}\n            secret_key {env.TENCENTCLOUD_SECRET_KEY}\n        }\n    }\n")
+				case "dnspod":
+					b.WriteString("    tls {\n        dns dnspod {env.DNSPOD_TOKEN}\n    }\n")
 				}
 			}
 		}
@@ -292,7 +294,7 @@ func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persis
 		if !s.Enabled {
 			continue
 		}
-		if strconv.Itoa(s.port()) == m.panelPort {
+		if m.isPanelPort(s.port()) {
 			return errors.New("监听端口与管理面板端口冲突")
 		}
 		if s.scheme() == "https" && strings.HasPrefix(s.Domain, "*.") && s.DNSProvider == "" && !hasRequestedCertificate(m.requests, s.Domain) {

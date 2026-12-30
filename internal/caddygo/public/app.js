@@ -1,7 +1,7 @@
 const state = { sites: [], listeners: [], jobs: [], providers: [], certificates: [], accessPolicies: [], accessEditing: null, realCertificates: false, realDDNS: false, certEditing: null, providerEditing: null, pendingProvider: null, editing: null, editorListener: null, redirectEditing: null, jobEditing: null, groupEditing: null, siteDDNSDomain: null, siteDDNSInitial: null, banPolicy: null, portCheckGroup: null, portCheckRunning: false, page:'overview', collapsed: new Set(), setupTokenRequired:false, username:'', mode:'' };
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
-const providerLabels = {cloudflare:'Cloudflare',alidns:'阿里云',tencentcloud:'腾讯云 DNSPod'};
+const providerLabels = {cloudflare:'Cloudflare',alidns:'阿里云',tencentcloud:'腾讯云 DNSPod',dnspod:'DNSPod.CN'};
 const pageInfo = {
   overview:['总览','查看网络服务的运行概况。'],
   proxy:['反向代理','按监听端口管理域名和上游服务。'],
@@ -41,6 +41,7 @@ function setMobileMenu(open, restoreFocus=false){
 function setPage(page){
   setMobileMenu(false);
   if(!pageInfo[page])page='overview';
+  if(page!=='providers')state.pendingProvider=null;
   state.page=page;
   document.querySelectorAll('.page').forEach(node=>node.classList.toggle('hidden',node.id!==`page-${page}`));
   document.querySelectorAll('[data-page]').forEach(node=>{
@@ -55,6 +56,9 @@ function showAuth(mode,error=''){
   setMobileMenu(false);
   if($('account-editor').open)$('account-editor').close();
   if($('sensitive-editor').open)$('sensitive-editor').close();
+  if($('runtime-editor').open)$('runtime-editor').close();
+  if($('ddns-history-editor').open)$('ddns-history-editor').close();
+  state.pendingProvider=null;
   state.username='';
   $('auth-screen').classList.remove('hidden');$('app').classList.add('hidden');
   const setup=mode==='setup';
@@ -311,7 +315,7 @@ function renderJobs(){
     const details=ddnsTypes(job).map(type=>{
       const result=job.records?.[type]||job.status||{};
       const [label,kind]=ddnsState(result);
-      return `<div class="ddns-record"><span class="ddns-family">${type==='A'?'A · IPv4':'AAAA · IPv6'}</span><code>${esc(result.ip||'尚未取得 IP')}</code>${tag(label,kind)}<small>${esc(result.message||'等待检查')}${result.checkedAt?' · '+esc(certificateDate(result.checkedAt)):''}</small></div>`;
+      return `<div class="ddns-record"><span class="ddns-family">${type==='A'?'A · IPv4':'AAAA · IPv6'}</span><code>${esc(result.ip||'尚未取得 IP')}</code>${tag(label,kind)}<small>${esc(result.message||'等待检查')}${result.source?' · '+esc(result.source):''}${result.checkedAt?' · '+esc(certificateDate(result.checkedAt)):''}</small></div>`;
     }).join('');
     row.innerHTML=`<div class="ddns-job-heading"><button type="button" class="switch ${job.enabled?'on':''}" role="switch" aria-checked="${job.enabled}" aria-label="${job.enabled?'停用':'启用'} DDNS"><span></span></button><div><strong>${esc(job.domain)}</strong><small>${esc(providerLabels[job.provider])}</small></div></div><div class="ddns-records">${details}</div><div class="list-row-actions"></div>`;
     row.querySelector('.switch').onclick=()=>{
@@ -325,8 +329,55 @@ function renderJobs(){
     },'delete'));container.append(row);
   });
 }
+let providerRequest=null;
+function loadProviders(){
+  if(!providerRequest){
+    providerRequest=request('/api/providers').then(providers=>state.providers=providers).finally(()=>{providerRequest=null;});
+  }
+  return providerRequest;
+}
+async function providersReady(){
+  if(state.providers.length)return true;
+  try{
+    await loadProviders();
+    renderProviders();
+    return true;
+  }catch(error){
+    if(error.status===401)showAuth('login','登录已过期，请重新登录。');
+    else message(error.message,true);
+    return false;
+  }
+}
+function providerConfigured(name){
+  return state.providers.some(provider=>provider.name===name&&provider.configured);
+}
+function hasConfiguredProvider(){
+  return state.providers.some(provider=>provider.configured);
+}
+function fillProviderSelect(id,current='',preferred=''){
+  const select=$(id),dns01=select.hasAttribute('data-dns-01');
+  const providers=state.providers.filter(provider=>provider.configured);
+  const options=providers.map(({name})=>new Option(providerLabels[name]+(dns01?' DNS-01':''),name));
+  if(dns01)options.unshift(new Option('自动 HTTP / TLS',''));
+  if(current&&!providerConfigured(current)){
+    // Keep an existing configuration visible without offering it for new selections.
+    const previous=new Option(`${providerLabels[current]||current}（未配置凭据）`,current);
+    previous.disabled=true;
+    previous.hidden=true;
+    options.unshift(previous);
+  }
+  select.replaceChildren(...options);
+  select.value=dns01||current?current:(providerConfigured(preferred)?preferred:providers[0]?.name||'');
+  select.closest('label').classList.toggle('hidden',!options.length);
+  syncProviderHelp(select);
+}
+function syncProviderHelp(select){
+  const missing=select.value&&!providerConfigured(select.value);
+  const empty=!hasConfiguredProvider();
+  $(`${select.id}-help`).classList.toggle('hidden',!missing&&!empty);
+}
 function renderProviders(){
-  const configs={cloudflare:['CF_API_TOKEN'],alidns:['ALIYUN_ACCESS_KEY_ID','ALIYUN_ACCESS_KEY_SECRET'],tencentcloud:['TENCENTCLOUD_SECRET_ID','TENCENTCLOUD_SECRET_KEY']};
+  const configs={cloudflare:['CF_API_TOKEN'],alidns:['ALIYUN_ACCESS_KEY_ID','ALIYUN_ACCESS_KEY_SECRET'],tencentcloud:['TENCENTCLOUD_SECRET_ID','TENCENTCLOUD_SECRET_KEY'],dnspod:['DNSPOD_TOKEN']};
   const container=$('provider-list');container.replaceChildren();
   state.providers.forEach(p=>{
     const card=document.createElement('article');card.className='provider-card surface';
@@ -337,8 +388,8 @@ function renderProviders(){
 }
 async function refresh(){
   try{
-    const [sites,status,providers,jobs,certificates,listeners,accessPolicies]=await Promise.all([request('/api/sites'),request('/api/status'),request('/api/providers'),request('/api/ddns'),request('/api/certificates'),request('/api/listeners'),request('/api/access-policies')]);
-    Object.assign(state,{sites,providers,jobs,certificates,listeners,accessPolicies,mode:status.mode,realCertificates:status.realCertificates,realDDNS:status.realDDNS});
+    const [sites,status,jobs,certificates,listeners,accessPolicies]=await Promise.all([request('/api/sites'),request('/api/status'),request('/api/ddns'),request('/api/certificates'),request('/api/listeners'),request('/api/access-policies'),loadProviders()]);
+    Object.assign(state,{sites,jobs,certificates,listeners,accessPolicies,mode:status.mode,realCertificates:status.realCertificates,realDDNS:status.realDDNS});
     $('status').textContent=status.message;$('status').className='engine-state '+(status.reachable?'ok':'');
     $('header-status-text').textContent=status.mode==='preview'?(state.realCertificates?'本地监听 · ACME 已启用':'本地预览 · 引擎就绪'):status.mode==='skip'?'本地预览':status.reachable?'运行正常':'引擎异常';
     document.querySelector('.header-status').classList.toggle('error',!status.reachable&&status.mode==='production');
@@ -372,25 +423,26 @@ function syncSiteDDNS(){
     state.siteDDNSDomain=domain;
     state.siteDDNSInitial={ipv4:jobs.some(j=>j.enabled&&ddnsTypes(j).includes('A')),ipv6:jobs.some(j=>j.enabled&&ddnsTypes(j).includes('AAAA'))};
     ipv4.checked=state.siteDDNSInitial.ipv4;ipv6.checked=state.siteDDNSInitial.ipv6;
-    $('site-ddns-provider').value=$('dnsProvider').value||state.providers.find(p=>p.configured)?.name||'cloudflare';
+    fillProviderSelect('site-ddns-provider','',$('dnsProvider').value);
   }
   ipv4.disabled=ipv6.disabled=!valid;
   const enabled=ipv4.checked||ipv6.checked;
   $('site-ddns-config').classList.toggle('hidden',!valid||!enabled||!!jobs.length);
   const hint=$('site-ddns-hint');
-  hint.classList.toggle('hidden',!valid||(!jobs.length&&!enabled));
+  hint.classList.toggle('hidden',!valid||(!jobs.length&&(!enabled||!hasConfiguredProvider())));
   hint.textContent=jobs.length?`与动态 DNS 页面共用 ${jobs.map(j=>providerLabels[j.provider]+' '+j.type).join('、')} 任务，分别控制两种记录的更新。`:'保存后为所选记录创建 DDNS 任务。';
 }
 $('site-ddns-ipv4').onchange=$('site-ddns-ipv6').onchange=syncSiteDDNS;
-function openEditor(site=null,group=null){
+async function openEditor(site=null,group=null){
   if(!site&&!group){message('请先选择监听端口',true);return;}
+  if(!await providersReady())return;
   state.editing=site;
   state.editorListener={scheme:site?scheme(site):group.scheme,port:site?port(site):group.port};
   $('dialog-title').textContent=`${site?'编辑':'添加'}子规则（${state.editorListener.port}端口）`;
   $('domain').value=site?.domain||'';$('upstream').value=site?.upstream||'';
   $('upstreamProtocol').value=site?.upstreamProtocol||'http';
   fillAccessSelect('site-access',site?.accessPolicyId);
-  $('note').value=site?.note||'';$('dnsProvider').value=site?.dnsProvider||'';
+  $('note').value=site?.note||'';fillProviderSelect('dnsProvider',site?.dnsProvider);
   $('enabled').checked=site?.enabled??true;$('editor-error').textContent='';
   state.siteDDNSDomain=null;syncScheme();syncSiteDDNS();$('editor').showModal();$('note').focus();
 }
@@ -427,7 +479,8 @@ function syncRedirectListener(){
   $('redirect-certificate-hint').classList.toggle('hidden',!reuse);
   $('redirect-certificate-hint').textContent=reuse?reuseLabel(reuse.domain)+'。证书签发后自动使用及续期。':'';
 }
-function openRedirect(site=null){
+async function openRedirect(site=null){
+  if(!await providersReady())return;
   state.redirectEditing=site;
   $('redirect-title').textContent=site?'编辑重定向':'添加重定向';
   const select=$('redirect-listener');
@@ -437,7 +490,7 @@ function openRedirect(site=null){
   $('redirect-scheme').value=site?scheme(site):'https';$('redirect-port').value=site?port(site):443;
   $('redirect-domain').value=site?.domain||'';$('redirect-url').value=site?.redirectUrl||'';
   $('redirect-code').value=String(site?.redirectCode||302);$('redirect-preserve').checked=site?.preserveUri??!site;
-  $('redirect-dns').value=site?.dnsProvider||'';$('redirect-note').value=site?.note||'';
+  fillProviderSelect('redirect-dns',site?.dnsProvider);$('redirect-note').value=site?.note||'';
   fillAccessSelect('redirect-access',site?.accessPolicyId);
   $('redirect-enabled').checked=site?.enabled??true;$('redirect-error').textContent='';
   syncRedirectListener();$('redirect-editor').showModal();$('redirect-domain').focus();
@@ -480,9 +533,14 @@ $('group-form').onsubmit=async event=>{
     $('group-editor').close();navigate('proxy');state.collapsed.delete(newPort);$('site-search').value='';message(group?'监听端口已更新':'监听端口已添加，可以继续添加子规则');await refresh();
   }catch(error){$('group-error').textContent=error.message;}finally{$('group-save').disabled=false;}
 };
-function openJob(job=null){
+async function openJob(job=null){
+  if(!await providersReady())return;
+  if(!job&&!hasConfiguredProvider()){
+    openProviderSettings('',null,'ddns',()=>openJob());
+    return;
+  }
   state.jobEditing=job;$('ddns-title').textContent=job?'编辑 DDNS':'添加 DDNS';
-  $('job-provider').value=job?.provider||'cloudflare';$('job-zone').value=job?.zone||'';$('job-domain').value=job?.domain||'';$('job-advanced').open=false;state.jobZoneEdited=false;
+  fillProviderSelect('job-provider',job?.provider);$('job-zone').value=job?.zone||'';$('job-domain').value=job?.domain||'';$('job-advanced').open=false;state.jobZoneEdited=false;
   const types=job?ddnsTypes(job):['A'];$('job-ipv4').checked=types.includes('A');$('job-ipv6').checked=types.includes('AAAA');$('job-enabled').checked=job?.enabled??true;$('ddns-error').textContent='';$('ddns-editor').showModal();
 }
 $('ddns-form').onsubmit=async event=>{
@@ -515,6 +573,63 @@ $('site-form').addEventListener('submit',save);
 document.querySelectorAll('.cancel-edit').forEach(button=>button.onclick=()=>$('editor').close());
 document.querySelectorAll('.group-cancel').forEach(button=>button.onclick=()=>$('group-editor').close());
 $('ddns-close').onclick=$('ddns-cancel').onclick=()=>$('ddns-editor').close();
+function showRuntimeSettings(data){
+  const settings=data.settings;
+  $('runtime-port').value=data.configuredPort;
+  $('runtime-port').placeholder=String(data.defaultPort);
+  $('runtime-port-status').textContent=`当前监听 ${data.currentPort}。${data.restartRequired?'已保存 '+data.configuredPort+'，重启后生效。':'修改端口后需重启。'} 清空可恢复部署默认端口 ${data.defaultPort}。使用反向代理时需同步更新上游。`;
+  for(const family of ['ipv4','ipv6']){
+    const select=$(`runtime-${family}-source`);
+    select.replaceChildren(new Option('自动',''),...data[`${family}Sources`].map(source=>new Option(source.label,source.id)));
+    select.value=settings[`${family}Source`];
+  }
+  $('runtime-ipv6-interface').value=settings.ipv6Interface;
+  $('runtime-ipv6-interface').placeholder=data.defaultIPv6Interface||'留空使用 HTTPS 查询';
+  $('runtime-ipv6-prefix').value=settings.ipv6Prefix;
+}
+async function openRuntimeSettings(){
+  try{
+    showRuntimeSettings(await request('/api/settings'));
+    $('runtime-error').textContent='';
+    $('runtime-editor').showModal();
+  }catch(error){message(error.message,true);}
+}
+$('runtime-edit').onclick=$('ddns-settings').onclick=openRuntimeSettings;
+document.querySelectorAll('.runtime-close').forEach(button=>button.onclick=()=>$('runtime-editor').close());
+$('runtime-form').onsubmit=async event=>{
+  event.preventDefault();
+  const button=$('runtime-save');
+  if(button.disabled)return;
+  button.disabled=true;$('runtime-error').textContent='';
+  try{
+    const settings=await request('/api/settings',{method:'PUT',body:JSON.stringify({
+      panelPort:Number($('runtime-port').value),ipv4Source:$('runtime-ipv4-source').value,ipv6Source:$('runtime-ipv6-source').value,
+      ipv6Interface:$('runtime-ipv6-interface').value,ipv6Prefix:$('runtime-ipv6-prefix').value
+    })});
+    showRuntimeSettings(settings);
+    message(settings.restartRequired?'已保存，管理端口重启后生效':'运行设置已保存');
+  }catch(error){$('runtime-error').textContent=error.message;}
+  finally{button.disabled=false;}
+};
+async function refreshDDNSHistory(){
+  const list=$('ddns-history-list');
+  list.textContent='正在读取…';
+  try{
+    const entries=await request('/api/ddns/history');
+    list.replaceChildren();
+    if(!entries.length){list.textContent='暂无执行记录。';return;}
+    for(const entry of entries){
+      const row=document.createElement('div');
+      const [label,kind]=ddnsState(entry);
+      row.className='list-row';
+      row.innerHTML=`<div class="list-row-main"><strong>${esc(entry.domain)} · ${esc(entry.type)}</strong><small>${esc(entry.message)}${entry.source?' · '+esc(entry.source):''}${entry.ip?' · '+esc(entry.ip):''}</small><small>${esc(certificateDate(entry.checkedAt))}</small></div>${tag(label,kind)}`;
+      list.append(row);
+    }
+  }catch(error){list.textContent=error.message;}
+}
+$('ddns-history-open').onclick=()=>{$('ddns-history-editor').showModal();refreshDDNSHistory();};
+$('ddns-history-refresh').onclick=refreshDDNSHistory;
+document.querySelectorAll('.ddns-history-close').forEach(button=>button.onclick=()=>$('ddns-history-editor').close());
 $('auth-form').addEventListener('submit',authSubmit);
 $('account-edit').onclick=()=>{
   $('account-form').reset();$('account-username').value=state.username;$('account-error').textContent='';
@@ -709,9 +824,14 @@ function openCertificateDetails(domain,c,provider){
   $('cert-details').showModal();
 }
 $('detail-close').onclick=$('detail-dismiss').onclick=()=>$('cert-details').close();
-function openCertificate(entry=null){
+async function openCertificate(entry=null){
+  if(!await providersReady())return;
+  if(!entry&&!hasConfiguredProvider()){
+    openProviderSettings('',null,'certs',()=>openCertificate());
+    return;
+  }
   state.certEditing=entry;$('cert-title').textContent=entry?'编辑证书':'申请 SSL / TLS 证书';
-  $('cert-domain').value=entry?.domain||'';$('cert-provider').value=entry?.provider||'cloudflare';
+  $('cert-domain').value=entry?.domain||'';fillProviderSelect('cert-provider',entry?.provider);
   $('cert-issuer').value=entry?.issuer||'letsencrypt';$('cert-email').value=entry?.email||'';syncCertIssuer();
   $('cert-enabled').checked=entry?.enabled??true;$('cert-include-root').checked=false;
   $('cert-root-row').classList.toggle('hidden',!!entry);
@@ -744,22 +864,35 @@ $('cert-form').onsubmit=async event=>{
   }catch(error){$('cert-error').textContent=error.message;}finally{$('cert-save').disabled=false;}
 };
 function ensureProvider(name,dialog,page){
-  if(state.providers.some(p=>p.name===name&&p.configured))return true;
-  state.pendingProvider={dialog,page};
-  if(dialog&&$(dialog).open)$(dialog).close();
-  navigate('providers');openProvider(name);
-  message(`请先填写 ${providerLabels[name]} 的 DNS API 凭据`,true);
+  if(providerConfigured(name))return true;
+  openProviderSettings(name,dialog,page);
   return false;
 }
+function openProviderSettings(name,dialog,page,resume){
+  state.pendingProvider={dialog,page,resume};
+  if(dialog&&$(dialog).open)$(dialog).close();
+  navigate('providers');
+  if(providerLabels[name]){
+    openProvider(name);
+    message(`请先填写 ${providerLabels[name]} 的 DNS API 凭据`,true);
+  }else{
+    message('请先在「DNS 服务商」填写 API 凭据',true);
+  }
+}
+document.querySelectorAll('[data-dns-provider]').forEach(select=>select.onchange=()=>syncProviderHelp(select));
+document.querySelectorAll('[data-configure-dns]').forEach(button=>button.onclick=()=>{
+  const select=$(button.dataset.configureDns);
+  openProviderSettings(select.value,button.closest('dialog').id,state.page);
+});
 function openProvider(name){
   state.providerEditing=name;
   const cf=name==='cloudflare';
   $('provider-title').textContent=`配置 ${providerLabels[name]}`;
   $('credential-id-row').classList.toggle('hidden',cf);$('credential-id').required=!cf;
-  $('credential-id-label').textContent=name==='alidns'?'AccessKey ID':'SecretId';
-  $('credential-secret-label').textContent=cf?'API Token':name==='alidns'?'AccessKey Secret':'SecretKey';
+  $('credential-id-label').textContent=name==='dnspod'?'ID':name==='alidns'?'AccessKey ID':'SecretId';
+  $('credential-secret-label').textContent=name==='dnspod'?'Token':cf?'API Token':name==='alidns'?'AccessKey Secret':'SecretKey';
   $('credential-id').value='';$('credential-secret').value='';$('provider-error').textContent='';
-  $('credential-hint').textContent=cf?'请使用限制到目标 Zone 的 Token，授予 Zone Read 和 DNS Edit 权限。':'请使用具有目标域名 DNS 查询和记录变更权限的子账号密钥。';
+  $('credential-hint').textContent=name==='dnspod'?'填写 DNSPod.CN 旧版 API Token 的 ID 和 Token。':cf?'请使用限制到目标 Zone 的 Token，授予 Zone Read 和 DNS Edit 权限。':'请使用具有目标域名 DNS 查询和记录变更权限的子账号密钥。';
   $('provider-editor').showModal();
 }
 document.querySelectorAll('.provider-cancel').forEach(b=>b.onclick=()=>{$('provider-editor').close();state.pendingProvider=null;});
@@ -769,9 +902,20 @@ $('provider-form').onsubmit=async event=>{
   try{
     await request(`/api/providers/${encodeURIComponent(state.providerEditing)}`,{method:'PUT',body:JSON.stringify({keyId:$('credential-id').value,secret:$('credential-secret').value})});
     $('credential-id').value='';$('credential-secret').value='';
-    $('provider-editor').close();message('DNS API 凭据已保存');await refresh();
+    $('provider-editor').close();message('DNS API 凭据已保存');
+    if(providerRequest)await providerRequest.catch(()=>{});
+    await refresh();
     const pending=state.pendingProvider;state.pendingProvider=null;
-    if(pending){navigate(pending.page);if(pending.dialog)$(pending.dialog).showModal();}
+    if(pending){
+      navigate(pending.page);
+      if(pending.resume)await pending.resume();
+      if(pending.dialog){
+        const dialog=$(pending.dialog);
+        dialog.querySelectorAll('[data-dns-provider]').forEach(select=>fillProviderSelect(select.id,select.value));
+        if(pending.dialog==='editor')syncSiteDDNS();
+        dialog.showModal();
+      }
+    }
   }catch(error){$('provider-error').textContent=error.message;}finally{$('provider-save').disabled=false;}
 };
 boot().then(()=>{

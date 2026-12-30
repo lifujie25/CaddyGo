@@ -6,6 +6,7 @@
 *.env
 .env*
 **/*.db
+**/caddygo-settings.json
 **/*.db-*
 **/*.sqlite
 **/*.sqlite-*

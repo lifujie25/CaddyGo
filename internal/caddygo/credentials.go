@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -21,6 +22,8 @@ func credentialKeys(provider string) (string, string) {
 		return "ALIYUN_ACCESS_KEY_ID", "ALIYUN_ACCESS_KEY_SECRET"
 	case "tencentcloud":
 		return "TENCENTCLOUD_SECRET_ID", "TENCENTCLOUD_SECRET_KEY"
+	case "dnspod":
+		return "", "DNSPOD_TOKEN"
 	}
 	return "", ""
 }
@@ -34,8 +37,18 @@ func validateCredential(provider string, c dnsCredential) error {
 	if provider != "cloudflare" && c.KeyID == "" {
 		return errors.New("请输入 API 密钥 ID")
 	}
+	if provider == "dnspod" && !validLegacyDNSPodToken(c.KeyID+","+c.Secret) {
+		return errors.New("请输入 DNSPod.CN API Token 的数字 ID 和 Token")
+	}
 	return nil
 }
+
+func validLegacyDNSPodToken(value string) bool {
+	id, key, ok := strings.Cut(value, ",")
+	number, err := strconv.ParseUint(id, 10, 64)
+	return ok && err == nil && number > 0 && key != "" && !strings.ContainsAny(key, ", \t\r\n\x00")
+}
+
 func applyCredential(provider string, c dnsCredential) error {
 	id, secret := credentialKeys(provider)
 	if id != "" {
@@ -43,7 +56,11 @@ func applyCredential(provider string, c dnsCredential) error {
 			return err
 		}
 	}
-	return os.Setenv(secret, c.Secret)
+	value := c.Secret
+	if provider == "dnspod" {
+		value = c.KeyID + "," + value
+	}
+	return os.Setenv(secret, value)
 }
 func (m *manager) loadCredentials() error {
 	m.credentialEnvironment = map[string]string{}

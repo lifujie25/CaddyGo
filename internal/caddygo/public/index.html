@@ -98,7 +98,7 @@
       </section>
 
       <section id="page-ddns" class="page hidden">
-        <div class="toolbar surface"><div><h2>动态 DNS 任务</h2><p class="muted">每 5 分钟检查公网 IP，变化时更新 A / AAAA。</p></div><button class="button primary" id="ddns-add">＋ 添加任务</button></div>
+        <div class="toolbar surface"><div><h2>动态 DNS 任务</h2><p class="muted">每 5 分钟检查公网 IP，变化时更新 A / AAAA。</p></div><div class="toolbar-actions"><button class="button secondary" id="ddns-settings">取址设置</button><button class="button secondary" id="ddns-history-open">运行记录</button><button class="button primary" id="ddns-add">＋ 添加任务</button></div></div>
         <p class="hint hidden" id="ddns-mode">当前运行模式已关闭真实 DDNS 更新。</p>
         <div id="ddns-empty" class="empty surface hidden"><div class="empty-icon">↻</div><h2>暂无 DDNS 任务</h2><p>添加 DNS 记录以自动同步公网地址。</p></div><section id="ddns-jobs" class="table-list surface"></section>
       </section>
@@ -116,6 +116,7 @@
 
       <section id="page-settings" class="page hidden">
         <div class="panel surface settings-panel"><div class="panel-header"><div><h2>管理员账号</h2><p>当前登录账号 <strong id="admin-account-name">—</strong></p></div><button class="button secondary" id="account-edit">修改账号密码</button></div></div>
+        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>运行设置</h2><p>管理面板端口与 DDNS 取址</p></div><button class="button secondary" id="runtime-edit">修改设置</button></div></div>
         <div class="panel surface settings-panel"><div class="panel-header"><div><h2>配置导入与导出</h2><p>备份所有管理配置，包括账号、代理、重定向、证书申请、DNS 凭据、DDNS 和黑白名单。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div><p class="muted backup-note">备份含敏感凭据，请妥善保存。证书文件及环境变量需另行备份。</p></div>
         <div class="panel surface settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral" id="settings-caddy-version">内置</span></div><p class="muted" id="settings-mode"></p></div>
         <button class="button secondary settings-logout" id="settings-logout">退出登录</button>
@@ -151,14 +152,18 @@
       <label>规则备注<input id="note" maxlength="120" placeholder="例如：NAS、家庭助手" autocomplete="off"></label>
       <label>域名<input id="domain" required placeholder="ha.example.com" autocomplete="off"></label>
       <div class="form-grid upstream-grid"><label>上游协议<select id="upstreamProtocol"><option value="http">HTTP</option><option value="https">HTTPS</option></select></label><label>上游地址<input id="upstream" required placeholder="192.168.1.10:8123" autocomplete="off"></label></div>
-      <label id="dns-row">证书验证方式<select id="dnsProvider"><option value="">自动 HTTP / TLS</option><option value="cloudflare">Cloudflare DNS-01</option><option value="alidns">阿里云 DNS-01</option><option value="tencentcloud">腾讯云 DNS-01</option></select></label>
+      <div id="dns-row">
+        <label>证书验证方式<select id="dnsProvider" data-dns-provider data-dns-01></select></label>
+        <div class="hint provider-help hidden" id="dnsProvider-help"><span>配置服务商凭据后可使用 DNS-01。</span><button type="button" class="button secondary small" data-configure-dns="dnsProvider">去配置 DNS 服务商</button></div>
+      </div>
       <label>黑白名单<select id="site-access"></select></label>
       <fieldset class="site-ddns-switches"><legend>动态 DNS</legend>
         <label class="switch-row"><input id="site-ddns-ipv4" type="checkbox" class="form-switch"><span>IPv4 (A)</span></label>
         <label class="switch-row"><input id="site-ddns-ipv6" type="checkbox" class="form-switch"><span>IPv6 (AAAA)</span></label>
       </fieldset>
       <div id="site-ddns-config" class="hidden">
-        <label>DDNS 服务商<select id="site-ddns-provider"><option value="cloudflare">Cloudflare</option><option value="alidns">阿里云</option><option value="tencentcloud">腾讯云 DNSPod</option></select></label>
+        <label>DDNS 服务商<select id="site-ddns-provider" data-dns-provider></select></label>
+        <div class="hint provider-help hidden" id="site-ddns-provider-help"><span>创建 DDNS 任务前，请先填写服务商凭据。</span><button type="button" class="button secondary small" data-configure-dns="site-ddns-provider">去配置 DNS 服务商</button></div>
       </div>
       <p id="site-ddns-hint" class="hint hidden"></p>
       <label class="switch-row"><input id="enabled" type="checkbox" checked><span>启用此规则</span></label>
@@ -178,7 +183,10 @@
       <label>重定向状态码<select id="redirect-code"><option value="302">302 · 临时重定向</option><option value="301">301 · 永久重定向</option><option value="307">307 · 临时（保留请求方法）</option><option value="308">308 · 永久（保留请求方法）</option></select></label>
       <label class="switch-row"><input id="redirect-preserve" type="checkbox" checked><span>保留原请求路径及查询参数</span></label>
       <p class="hint" id="redirect-example">目标网址可设置基础路径。需要跳转到固定页面时，请取消保留路径。</p>
-      <label id="redirect-dns-row">证书验证方式<select id="redirect-dns"><option value="">自动 HTTP / TLS</option><option value="cloudflare">Cloudflare DNS-01</option><option value="alidns">阿里云 DNS-01</option><option value="tencentcloud">腾讯云 DNS-01</option></select></label>
+      <div id="redirect-dns-row">
+        <label>证书验证方式<select id="redirect-dns" data-dns-provider data-dns-01></select></label>
+        <div class="hint provider-help hidden" id="redirect-dns-help"><span>配置服务商凭据后可使用 DNS-01。</span><button type="button" class="button secondary small" data-configure-dns="redirect-dns">去配置 DNS 服务商</button></div>
+      </div>
       <p class="hint hidden" id="redirect-certificate-hint"></p>
       <label>黑白名单<select id="redirect-access"></select></label>
       <label>规则备注（可选）<input id="redirect-note" maxlength="120" autocomplete="off"></label>
@@ -195,6 +203,7 @@
       <p class="hint">检测时通过 ipify 获取公网出口 IP，并将 IP 和端口发送至 Globalping 的外部探测节点。检测报告可能公开，TCP 可达仅代表端口连接成功。</p>
       <p class="hint hidden" id="port-check-local-note">当前代理仅监听本机回环地址。公网端口检测反映出口 IP 的连通情况，成功时也可能是其他设备在响应。</p>
       <section id="port-check-result" class="probe-result" aria-live="polite"></section>
+      <p class="hint">自动检测使用 Globalping。也可打开 <a href="https://mtool.chinaz.com/port" target="_blank" rel="noopener noreferrer">ChinaZ 手动检测</a>。</p>
       <p id="port-check-error" class="auth-error" role="alert"></p>
       <div class="dialog-actions"><button class="button secondary port-check-cancel" type="button">关闭</button><button class="button primary" id="port-check-run" type="submit">开始检测</button></div>
     </form>
@@ -232,10 +241,32 @@
     <div class="dialog-actions"><button class="button secondary ban-close" type="button">关闭</button><button class="button secondary" id="access-bans-refresh" type="button">刷新</button></div>
   </section></dialog>
 
+  <dialog id="runtime-editor">
+    <form id="runtime-form" class="dialog-card">
+      <div class="dialog-head"><h2>运行设置</h2><button type="button" class="icon-button runtime-close" aria-label="关闭">×</button></div>
+      <label>管理面板监听端口<input id="runtime-port" type="number" min="1" max="65535" inputmode="numeric"></label>
+      <p class="hint" id="runtime-port-status" aria-live="polite"></p>
+      <label>IPv4 优先查询源<select id="runtime-ipv4-source"></select></label>
+      <label>IPv6 优先查询源<select id="runtime-ipv6-source"></select></label>
+      <label>IPv6 网卡（可选）<input id="runtime-ipv6-interface" autocomplete="off" maxlength="64" placeholder="留空使用 HTTPS 查询"></label>
+      <label>IPv6 地址前缀（可选）<input id="runtime-ipv6-prefix" autocomplete="off" placeholder="如 2400::/32"></label>
+      <p class="hint">指定网卡后，从该网卡读取匹配的公网 IPv6。HTTPS 首选来源失效时会依次尝试备用源。</p>
+      <p class="auth-error" id="runtime-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" class="button secondary runtime-close">取消</button><button class="button primary" id="runtime-save" type="submit">保存</button></div>
+    </form>
+  </dialog>
+  <dialog id="ddns-history-editor">
+    <section class="dialog-card">
+      <div class="dialog-head"><div><h2>DDNS 运行记录</h2><p>最近 50 条，本次运行期间保留</p></div><button type="button" class="icon-button ddns-history-close" aria-label="关闭">×</button></div>
+      <div id="ddns-history-list" class="table-list" aria-live="polite"></div>
+      <div class="dialog-actions"><button type="button" class="button secondary ddns-history-close">关闭</button><button type="button" class="button secondary" id="ddns-history-refresh">刷新</button></div>
+    </section>
+  </dialog>
   <dialog id="ddns-editor">
     <form id="ddns-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="ddns-title">添加 DDNS</h2><p>自动保持 DNS 记录与公网 IP 一致</p></div><button type="button" id="ddns-close" class="icon-button" aria-label="关闭">×</button></div>
-      <label>DNS 服务商<select id="job-provider"><option value="cloudflare">Cloudflare</option><option value="alidns">阿里云</option><option value="tencentcloud">腾讯云 DNSPod</option></select></label>
+      <label>DNS 服务商<select id="job-provider" data-dns-provider></select></label>
+      <div class="hint provider-help hidden" id="job-provider-help"><span>当前任务的服务商凭据尚未配置。</span><button type="button" class="button secondary small" data-configure-dns="job-provider">去配置 DNS 服务商</button></div>
       <label>记录域名<input id="job-domain" placeholder="home.example.com" required></label>
       <details class="advanced-options" id="job-advanced"><summary>高级设置（可选）</summary><label>DNS 解析区域<input id="job-zone" placeholder="留空自动推断，如 example.com"></label><p class="muted">仅在 DNS 服务商托管单独委托的子域时手动指定。</p></details>
             <fieldset class="ddns-family-picker"><legend>记录类型（可同时选择）</legend>
@@ -253,7 +284,8 @@
     <label>证书域名<input id="cert-domain" placeholder="*.example.com 或 example.com" required autocomplete="off"></label>
     <label>证书签发机构<select id="cert-issuer"><option value="letsencrypt">Let's Encrypt</option><option value="zerossl">ZeroSSL</option></select></label>
     <label id="cert-email-row">联系邮箱（ZeroSSL EAB）<input id="cert-email" type="email" maxlength="254" autocomplete="email" placeholder="name@example.com"></label>
-    <label>DNS 服务商<select id="cert-provider"><option value="cloudflare">Cloudflare</option><option value="alidns">阿里云 AliDNS</option><option value="tencentcloud">腾讯云 DNSPod</option></select></label>
+    <label>DNS 服务商<select id="cert-provider" data-dns-provider></select></label>
+    <div class="hint provider-help hidden" id="cert-provider-help"><span>当前证书的服务商凭据尚未配置。</span><button type="button" class="button secondary small" data-configure-dns="cert-provider">去配置 DNS 服务商</button></div>
     <label class="switch-row" id="cert-root-row"><input id="cert-include-root" type="checkbox"><span>同时申请根域名证书</span></label>
     <label class="switch-row"><input id="cert-enabled" type="checkbox" checked><span>启用自动签发和续期</span></label>
     <p class="hint" id="cert-hint">泛域名 *.example.com 覆盖一级子域名，根域名需单独申请。相符的 HTTPS 反代规则会自动选用证书。</p>

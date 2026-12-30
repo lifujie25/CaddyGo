@@ -50,12 +50,14 @@ type manager struct {
 	credentialEnvironment                      map[string]string
 	certificateRetries                         map[string]time.Time
 	ddnsStatus                                 map[string]ddnsRecordResults
+	ddnsHistory                                []ddnsHistoryEntry
 	ddnsPending                                map[string]bool
 	certWake, ddnsWake                         chan struct{}
 	portChecks                                 map[int]map[string]portCheckResult
 	portCheckBusy                              bool
 	portCheckLast                              time.Time
 	proxyGeneration                            uint64
+	runtimeSettings                            runtimeSettings
 }
 
 // CaddyGo settings take precedence, while existing CADDY_MANAGER_* settings
@@ -103,6 +105,15 @@ func decode(r io.Reader, value any) error {
 }
 
 func newManager(data string) (*manager, error) {
+	settings, err := readRuntimeSettings(data)
+	if err != nil {
+		return nil, err
+	}
+	settings.normalizePanelPort()
+	return newManagerWithSettings(data, settings.port(), settings)
+}
+
+func newManagerWithSettings(data, port string, settings runtimeSettings) (*manager, error) {
 	trustedProxies, err := parseTrustedProxies(configValue("TRUSTED_PROXIES"))
 	if err != nil {
 		return nil, err
@@ -110,8 +121,9 @@ func newManager(data string) (*manager, error) {
 	m := &manager{
 		trustedProxies: trustedProxies,
 		data:           data,
-		certStorage:    env("CERT_STORAGE", filepath.Join(data, "certificates")), panelPort: env("PORT", "7080"),
-		loadEngine: loadEmbedded, preview: configValue("PREVIEW") == "1",
+		certStorage:    env("CERT_STORAGE", filepath.Join(data, "certificates")), panelPort: port,
+		runtimeSettings: settings,
+		loadEngine:      loadEmbedded, preview: configValue("PREVIEW") == "1",
 		realCertificates: configValue("REAL_CERTIFICATES") == "1",
 		realDDNS:         configValue("REAL_DDNS") == "1",
 		skip:             configValue("SKIP_CADDY") == "1", secureCookie: configValue("SECURE_COOKIE") == "1",
@@ -174,6 +186,8 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("POST /api/auth/login", m.login)
 	api.HandleFunc("POST /api/auth/logout", m.logout)
 	api.HandleFunc("PUT /api/account", m.updateAccount)
+	api.HandleFunc("GET /api/settings", m.getRuntimeSettings)
+	api.HandleFunc("PUT /api/settings", m.updateRuntimeSettings)
 	api.HandleFunc("GET /api/sites", m.listSites)
 	api.HandleFunc("POST /api/sites", m.createSite)
 	api.HandleFunc("PUT /api/sites/{id}", m.updateSite)
@@ -205,6 +219,7 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("POST /api/certificates/{id}/retry", m.retryCertificateRequest)
 	api.HandleFunc("POST /api/certificates/{id}/download", m.downloadCertificateRequest)
 	api.HandleFunc("GET /api/ddns", m.listJobs)
+	api.HandleFunc("GET /api/ddns/history", m.listDDNSHistory)
 	api.HandleFunc("POST /api/ddns", m.createJob)
 	api.HandleFunc("PUT /api/ddns/{id}", m.updateJob)
 	api.HandleFunc("DELETE /api/ddns/{id}", m.deleteJob)
@@ -258,17 +273,6 @@ func wake(ch chan struct{}) {
 
 // Run starts the panel and embedded Caddy engine until shutdown.
 func Run(version string) error {
-	defaultHost := "127.0.0.1"
-	if configValue("CONTAINER") == "1" {
-		defaultHost = "0.0.0.0"
-	}
-	address := net.JoinHostPort(env("HOST", defaultHost), env("PORT", "7080"))
-	listener, err := net.Listen("tcp", address)
-	if err != nil {
-		return fmt.Errorf("管理面板监听失败: %w", err)
-	}
-	defer listener.Close()
-
 	executable, err := os.Executable()
 	if err != nil {
 		return err
@@ -280,12 +284,37 @@ func Run(version string) error {
 	if configValue("CONTAINER") == "1" {
 		defaultData = "/data"
 	}
-	m, err := newManager(env("DATA", defaultData))
+	data := env("DATA", defaultData)
+	settings, err := readRuntimeSettings(data)
+	if err != nil {
+		return fmt.Errorf("读取运行设置失败: %w", err)
+	}
+	savedSettings := settings
+	settings.normalizePanelPort()
+	port := settings.port()
+	address := net.JoinHostPort(panelHost(), port)
+	listener, err := net.Listen("tcp", address)
+	if fallback := defaultPanelPort(); err != nil && port != fallback {
+		log.Printf("管理面板端口 %s 无法监听，尝试部署端口 %s: %v", port, fallback, err)
+		port = fallback
+		address = net.JoinHostPort(panelHost(), port)
+		listener, err = net.Listen("tcp", address)
+	}
+	if err != nil {
+		return fmt.Errorf("管理面板监听失败: %w", err)
+	}
+	defer listener.Close()
+	m, err := newManagerWithSettings(data, port, settings)
 	if err != nil {
 		return err
 	}
 	m.version = version
 	defer m.db.Close()
+	if settings != savedSettings {
+		if err := writeRuntimeSettings(data, settings); err != nil {
+			log.Printf("无法保存更新后的部署端口设置: %v", err)
+		}
+	}
 	if !m.skip {
 		defer stopEmbedded()
 	}

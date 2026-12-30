@@ -111,7 +111,7 @@ jobs:
       - name: Check unprivileged container and persisted data
         run: |
           docker volume create caddy-manager-smoke
-          docker run -d --name caddy-manager-smoke -p 127.0.0.1:17080:7080 -v caddy-manager-smoke:/data caddygo:smoke
+          docker run -d --name caddy-manager-smoke --network host -e CADDYGO_HOST=127.0.0.1 -e CADDYGO_PORT=17080 -v caddy-manager-smoke:/data caddygo:smoke
           trap 'docker logs caddy-manager-smoke; docker rm -f caddy-manager-smoke; docker volume rm caddy-manager-smoke' EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS --max-time 2 http://127.0.0.1:17080/api/auth/status | python3 -c 'import sys,json; assert json.load(sys.stdin)["setupRequired"]'; then
