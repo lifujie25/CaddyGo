@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#edf1f7">
+  <meta name="theme-color" content="#f5f5f7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="CaddyGo">
@@ -36,16 +36,19 @@
 
   <div id="app" class="workspace hidden">
     <button id="nav-backdrop" class="nav-backdrop" type="button" aria-label="关闭菜单" tabindex="-1"></button>
-    <aside id="sidebar" class="sidebar surface">
+    <aside id="sidebar" class="sidebar" aria-label="主导航">
       <div class="brand"><span class="brand-mark"><img src="/icon-192.png?v=4" alt="" width="43" height="43"></span><div><span class="brand-name">CaddyGo</span><small>网络控制台 · <span class="app-version"></span></small></div></div>
       <nav class="navigation" aria-label="控制台">
+        <p class="nav-caption">工作台</p>
         <button class="nav-item active" data-page="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg><span>总览</span></button>
+        <p class="nav-caption">网络服务</p>
         <button class="nav-item" data-page="proxy"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg><span>反向代理</span><span class="nav-count" id="nav-proxy-count">0</span></button>
         <button class="nav-item" data-page="redirect"><svg viewBox="0 0 24 24"><path d="M4 17v-5a5 5 0 0 1 5-5h10m-5-5 5 5-5 5"/><path d="M4 21h.01"/></svg><span>重定向</span><span class="nav-count" id="nav-redirect-count">0</span></button>
         <button class="nav-item" data-page="certs"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg><span>证书管理</span></button>
         <button class="nav-item" data-page="ddns"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg><span>动态 DNS</span><span class="nav-count" id="nav-ddns-count">0</span></button>
         <button class="nav-item" data-page="providers"><svg viewBox="0 0 24 24"><path d="M8 15a5 5 0 1 0 0-10 5 5 0 0 0 0 10Zm4-2 9 9m-3-6 3-3M15 19l3-3"/></svg><span>DNS 服务商</span></button>
         <button class="nav-item" data-page="access"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="M8 12h8m-4-4v8"/></svg><span>黑白名单</span></button>
+        <p class="nav-caption">系统</p>
         <button class="nav-item" data-page="settings"><svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.2 2.2m8.4 8.4 2.2 2.2m0-12.8-2.2 2.2m-8.4 8.4-2.2 2.2"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg><span>系统设置</span></button>
       </nav>
       <div class="sidebar-bottom">
@@ -54,24 +57,38 @@
       </div>
     </aside>
 
-    <main class="main-content">
-      <div class="mobile-header surface">
+    <main class="main-content" id="main-content">
+      <div class="mobile-header">
         <button id="mobile-menu-toggle" class="icon-button mobile-menu-toggle" type="button" aria-label="打开菜单" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <div class="brand mobile-brand"><span class="brand-mark"><img src="/icon-192.png?v=4" alt="" width="43" height="43"></span><div><span class="brand-name">CaddyGo</span><small class="app-version"></small></div></div>
       </div>
       <header class="page-header">
-        <div><h1 id="page-title">总览</h1><p id="page-description">管理你的网络服务。</p></div>
-        <div class="header-status"><span class="presence-dot"></span><span id="header-status-text">正在连接</span></div>
+        <div class="page-heading"><h1 id="page-title" tabindex="-1">总览</h1><p id="page-description">管理你的网络服务。</p></div>
+        <div class="page-header-actions">
+          <div class="page-actions hidden" data-page-actions="proxy"><button class="button primary" id="add">＋ 添加监听端口</button></div>
+          <div class="page-actions hidden" data-page-actions="redirect"><button class="button primary" id="redirect-add">＋ 添加重定向</button></div>
+          <div class="page-actions hidden" data-page-actions="certs"><button class="button primary" id="cert-add">＋ 申请证书</button></div>
+          <div class="page-actions hidden" data-page-actions="ddns"><button class="button secondary" id="ddns-settings">取址设置</button><button class="button secondary" id="ddns-history-open">运行记录</button><button class="button primary" id="ddns-add">＋ 添加任务</button></div>
+          <div class="page-actions hidden" data-page-actions="access"><button class="button secondary" id="access-add">＋ IP 名单</button><button class="button primary" id="access-auto-add">＋ 自动封禁规则</button></div>
+          <div class="header-status" role="status" aria-live="polite"><span class="presence-dot" aria-hidden="true"></span><span id="header-status-text">正在连接</span></div>
+        </div>
       </header>
 
       <section id="page-overview" class="page">
-        <div class="metric-grid">
+        <section class="overview-status" aria-labelledby="overview-status-title">
+          <div><span class="section-kicker">服务状态</span><h2 id="overview-status-title">网络服务概览</h2><p>集中查看路由、证书与动态解析的运行情况。</p></div>
+          <div class="overview-status-state"><span class="presence-dot" aria-hidden="true"></span><span id="overview-status-text">正在连接</span></div>
+        </section>
+        <section class="service-summary" aria-label="服务摘要">
+          <div class="section-heading"><div><span class="section-kicker">摘要</span><h2>服务概览</h2></div><span class="section-note">点击指标查看详情</span></div>
+          <div class="metric-grid">
           <button class="metric surface" data-jump="proxy"><div class="metric-icon blue"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M12 7.5h5M12 16.5h5"/></svg></div><span>反向代理规则</span><strong id="metric-sites">0</strong><small id="metric-sites-caption">0 条已启用</small></button>
           <button class="metric surface" data-jump="proxy"><div class="metric-icon violet"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/><circle cx="12" cy="12" r="9"/></svg></div><span>监听端口</span><strong id="metric-ports">0</strong><small>按端口管理路由</small></button>
           <button class="metric surface" data-jump="certs"><div class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></div><span>HTTPS 证书</span><strong id="metric-certs">0</strong><small id="metric-certs-caption">0 张有效证书</small></button>
           <button class="metric surface" data-jump="ddns"><div class="metric-icon cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg></div><span>动态 DNS 任务</span><strong id="metric-ddns">0</strong><small id="metric-ddns-caption">0 条已启用</small></button>
-        </div>
-        <section class="surface panel" id="traffic">
+          </div>
+        </section>
+        <section class="panel content-section" id="traffic">
           <div class="panel-header"><div><h2>访问分析</h2><p id="traffic-state">默认关闭 · 仅在本地汇总</p></div><div class="traffic-filters"><button class="button secondary" id="geo-settings" data-jump="settings/geoip">GeoIP 设置</button><button class="button secondary" id="traffic-settings">统计设置</button></div></div>
           <div id="traffic-data" class="hidden">
             <div class="traffic-filters">
@@ -84,71 +101,81 @@
               <div><div class="traffic-heading"><h3>访问趋势</h3><select id="traffic-measure" aria-label="趋势指标"><option value="Requests">请求数</option><option value="Visitors">估算访客</option><option value="Out">出站流量</option></select></div><div id="traffic-plot"></div><p id="traffic-point" class="muted"></p></div>
               <div><div class="traffic-heading"><h3>排行</h3><select id="traffic-dimension" aria-label="排行维度"><option value="paths">热门路径</option><option value="sources">来源域名</option><option value="codes">状态码</option><option value="countries">国家或地区</option><option value="networks">ASN</option><option value="cities">城市估算</option></select></div><div id="traffic-list"></div></div>
             </div>
-            <p class="muted">访客按 IP 估算，包含爬虫。排行最多显示 10 项，路径和来源为近似值。时间按 UTC 分组。</p>
+            <p class="muted">访客按 IP 估算，包含爬虫。排行最多显示 10 项，路径和来源为近似值。时间按 UTC 分组。地理数据来自 <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>（CC BY 4.0）或 <a href="https://www.maxmind.com/" target="_blank" rel="noopener">MaxMind</a>（仅在使用相应数据库时）；位置为估算，ASN 表示 AS 归属而非精确 ISP。</p>
           </div>
         </section>
         <div class="overview-grid">
-          <section class="panel surface"><div class="panel-header"><div><h2>监听端口</h2><p>每个端口可配置多条域名转发规则</p></div><button class="button secondary" data-jump="proxy">管理规则 →</button></div><div id="overview-ports" class="summary-list"></div></section>
-          <section class="panel surface"><div class="panel-header"><div><h2>快捷操作</h2><p>配置网络服务</p></div></div><div class="quick-list"><button id="quick-add" class="quick-action"><span class="quick-icon blue">＋</span><span><strong>添加监听端口</strong><small>在端口下管理子规则</small></span><span class="quick-arrow">›</span></button><button id="quick-ddns" class="quick-action"><span class="quick-icon cyan">↻</span><span><strong>创建 DDNS</strong><small>同步公网 IPv4 / IPv6</small></span><span class="quick-arrow">›</span></button><button class="quick-action" data-jump="providers"><span class="quick-icon violet">⌁</span><span><strong>DNS 服务商</strong><small>查看 API 凭据配置</small></span><span class="quick-arrow">›</span></button></div></section>
+          <section class="panel content-section"><div class="panel-header"><div><span class="section-kicker">入口</span><h2>监听端口</h2><p>每个端口可配置多条域名转发规则</p></div><button class="button secondary" data-jump="proxy">管理规则 →</button></div><div id="overview-ports" class="summary-list"></div></section>
+          <section class="panel content-section"><div class="panel-header"><div><span class="section-kicker">常用</span><h2>快捷操作</h2><p>配置网络服务</p></div></div><div class="quick-list"><button id="quick-add" class="quick-action"><span class="quick-icon blue">＋</span><span><strong>添加监听端口</strong><small>在端口下管理子规则</small></span><span class="quick-arrow">›</span></button><button id="quick-ddns" class="quick-action"><span class="quick-icon cyan">↻</span><span><strong>创建 DDNS</strong><small>同步公网 IPv4 / IPv6</small></span><span class="quick-arrow">›</span></button><button class="quick-action" data-jump="providers"><span class="quick-icon violet">⌁</span><span><strong>DNS 服务商</strong><small>查看 API 凭据配置</small></span><span class="quick-arrow">›</span></button></div></section>
         </div>
       </section>
 
       <section id="page-proxy" class="page hidden">
-        <div class="toolbar surface"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="site-search" type="search" placeholder="搜索名称、域名、上游或端口" aria-label="搜索反代规则"></div><div class="toolbar-actions"><button class="button secondary" id="expand-all">收起全部</button><button class="button primary" id="add">＋ 添加监听端口</button></div></div>
+        <div class="toolbar list-toolbar"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="site-search" type="search" placeholder="搜索名称、域名、上游或端口" aria-label="搜索反代规则"></div><div class="toolbar-actions"><button class="button secondary" id="expand-all">收起全部</button></div></div>
         <section id="empty" class="empty surface hidden"><div class="empty-icon">＋</div><h2>还没有监听端口</h2><p>创建一个 HTTP 或 HTTPS 监听端口，再添加域名和上游地址。</p><button class="button primary" id="empty-add">添加监听端口</button></section>
         <p id="no-results" class="muted hidden">没有匹配的规则。</p><div id="sites" class="listener-list"></div>
       </section>
 
       <section id="page-redirect" class="page hidden">
-        <div class="toolbar surface"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="redirect-search" type="search" placeholder="搜索来源域名、目标网址或端口" aria-label="搜索重定向"></div><button class="button primary" id="redirect-add">＋ 添加重定向</button></div>
+        <div class="toolbar list-toolbar"><div class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></svg><input id="redirect-search" type="search" placeholder="搜索来源域名、目标网址或端口" aria-label="搜索重定向"></div></div>
         <section id="redirect-empty" class="empty surface hidden"><div class="empty-icon">↗</div><h2>暂无重定向规则</h2><p>将一个域名的访问自动跳转至指定网址。</p><button class="button primary" id="redirect-empty-add">添加重定向</button></section>
         <p id="redirect-no-results" class="muted hidden">没有匹配的重定向规则。</p>
         <div id="redirect-list" class="listener-list"></div>
       </section>
 
       <section id="page-certs" class="page hidden">
-        <div class="info-banner surface"><span class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>自动 HTTPS 已内置</strong><p>启用 HTTPS 后优先复用已管理的证书，其余域名自动申请及续期，并自动重定向 HTTP。</p></div></div>
-        <div class="toolbar surface"><div><h2>SSL / TLS 证书</h2><p class="muted">独立申请泛域名或单域名证书，自动续期</p></div><button class="button primary" id="cert-add">＋ 申请证书</button></div>
+        <div class="info-banner"><span class="metric-icon green"><svg viewBox="0 0 24 24"><path d="M12 3 21 7v5c0 5-5 8-9 10-4-2-9-5-9-10V7Z"/><path d="m8 12 3 3 5-6"/></svg></span><div><strong>自动 HTTPS 已内置</strong><p>启用 HTTPS 后优先复用已管理的证书，其余域名自动申请及续期，并自动重定向 HTTP。</p></div></div>
+        <div class="section-heading"><div><span class="section-kicker">独立管理</span><h2>SSL / TLS 证书</h2><p class="muted">独立申请泛域名或单域名证书，自动续期</p></div></div>
         <div id="managed-certificates" class="managed-cert-list"></div>
-        <div class="panel surface"><div class="panel-header"><div><h2>HTTPS 规则证书状态</h2><p>查看每条规则使用的证书、复用来源和到期时间</p></div></div><div id="certificate-list" class="table-list"></div></div>
+        <div class="panel content-section"><div class="panel-header"><div><h2>HTTPS 规则证书状态</h2><p>查看每条规则使用的证书、复用来源和到期时间</p></div></div><div id="certificate-list" class="table-list"></div></div>
       </section>
 
       <section id="page-ddns" class="page hidden">
-        <div class="toolbar surface"><div><h2>动态 DNS 任务</h2><p class="muted">每 5 分钟检查公网 IP，变化时更新 A / AAAA。</p></div><div class="toolbar-actions"><button class="button secondary" id="ddns-settings">取址设置</button><button class="button secondary" id="ddns-history-open">运行记录</button><button class="button primary" id="ddns-add">＋ 添加任务</button></div></div>
+        <div class="section-heading"><div><span class="section-kicker">自动解析</span><h2>动态 DNS 任务</h2><p class="muted">每 5 分钟检查公网 IP，变化时更新 A / AAAA。</p></div></div>
         <p class="hint hidden" id="ddns-mode">当前运行模式已关闭真实 DDNS 更新。</p>
         <div id="ddns-empty" class="empty surface hidden"><div class="empty-icon">↻</div><h2>暂无 DDNS 任务</h2><p>添加 DNS 记录以自动同步公网地址。</p></div><section id="ddns-jobs" class="table-list surface"></section>
       </section>
 
       <section id="page-providers" class="page hidden">
-        <div class="info-banner surface"><span class="metric-icon violet">⌁</span><div><strong>DNS API 凭据</strong><p>证书 DNS-01 与 DDNS 共用凭据。填写对应服务商的受限 API 密钥即可使用。</p></div></div>
-        <div id="provider-list" class="provider-grid"></div>
+        <div class="info-banner"><span class="metric-icon blue">⌁</span><div><strong>DNS API 凭据</strong><p>证书 DNS-01 与 DDNS 共用凭据。填写对应服务商的受限 API 密钥即可使用，不会显示环境变量或凭据内容。</p></div></div>
+        <section class="provider-settings" aria-labelledby="provider-list-title"><div class="section-heading"><div><span class="section-kicker">服务商</span><h2 id="provider-list-title">DNS 服务商</h2></div><span class="section-note">四项服务 · 本地保存</span></div><div id="provider-list" class="provider-grid"></div></section>
       </section>
 
       <section id="page-access" class="page hidden">
-        <div class="toolbar surface"><div><h2>IP 访问控制</h2><p class="muted">配置固定 IP 黑白名单与自动封禁规则，绑定监听端口或子规则。</p></div><div class="access-toolbar-actions"><button class="button secondary" id="access-add">＋ IP 名单</button><button class="button primary" id="access-auto-add">＋ 自动封禁规则</button></div></div>
+        <div class="section-heading"><div><span class="section-kicker">网络安全</span><h2>IP 访问控制</h2><p class="muted">配置固定 IP 黑白名单与自动封禁规则，绑定监听端口或子规则。</p></div></div>
         <div id="access-empty" class="empty surface hidden"><div class="empty-icon">⊘</div><h2>暂无访问控制规则</h2><p>可创建固定 IP 名单，或自定义访问频率与自动封禁时长。</p></div>
         <div id="access-list" class="table-list surface"></div>
       </section>
 
       <section id="page-settings" class="page hidden">
-        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>管理员账号</h2><p>当前登录账号 <strong id="admin-account-name">—</strong></p></div><button class="button secondary" id="account-edit">修改账号密码</button></div></div>
-        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>运行设置</h2><p>管理面板端口与 DDNS 取址</p></div><button class="button secondary" id="runtime-edit">修改设置</button></div></div>
-        <section class="panel surface settings-panel" id="geo-settings-panel" tabindex="-1" aria-labelledby="geo-settings-title">
-          <div class="panel-header"><div><h2 id="geo-settings-title">GeoIP 数据库</h2><p>仅分析开启访问统计后的新流量。城市结果仅供参考。</p></div></div>
-          <p class="muted">从 MaxMind 下载前，请先在服务端配置账号 ID 和许可密钥。也可上传合法的 MMDB（最大 192 MiB）。请遵守 <a href="https://www.maxmind.com/en/geolite2/eula" target="_blank" rel="noopener">GeoLite2 许可</a>，旧版 GeoLite2 会自动清理。</p>
+        <div class="settings-layout">
+        <section class="settings-group" aria-labelledby="general-settings-title">
+          <div class="settings-group-heading"><span class="section-kicker">偏好设置</span><h2 id="general-settings-title">通用</h2><p>账号、运行参数与配置数据</p></div>
+          <div class="settings-group-body">
+            <div class="settings-panel settings-row"><div class="panel-header"><div><h3>管理员账号</h3><p>当前登录账号 <strong id="admin-account-name">—</strong></p></div><button class="button secondary" id="account-edit">修改账号密码</button></div></div>
+            <div class="settings-panel settings-row"><div class="panel-header"><div><h3>运行设置</h3><p>管理面板端口与 DDNS 取址</p></div><button class="button secondary" id="runtime-edit">修改设置</button></div></div>
+            <div class="settings-panel settings-row"><div class="panel-header"><div><h3>配置导入与导出</h3><p>备份所有管理配置，包括账号、代理、重定向、证书申请、DNS 凭据、DDNS 和黑白名单。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div><p class="muted backup-note">备份含敏感凭据，请妥善保存。证书文件及环境变量需另行备份。</p></div>
+            <div class="settings-panel settings-row"><div class="panel-header"><div><h3>代理引擎</h3><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral" id="settings-caddy-version">内置</span></div><p class="muted" id="settings-mode"></p></div>
+          </div>
+        </section>
+        <section class="settings-group" id="geo-settings-panel" tabindex="-1" aria-labelledby="geo-settings-title">
+          <div class="settings-group-heading"><span class="section-kicker">访问分析</span><h2 id="geo-settings-title">GeoIP 数据库</h2><p>默认关闭、不随安装包分发；仅分析开启访问统计后的新流量。城市结果仅供参考。</p></div>
+          <div class="settings-group-body geo-settings-body">
+          <p class="muted">点击「开启并下载」默认免账号从 <a href="https://db-ip.com/db/lite.php" target="_blank" rel="noopener">DB-IP Lite</a> 官方按需下载。MaxMind 官方更新为高级可选项，需在服务端配置账号 ID 和许可密钥。也可上传合法的 DB-IP Lite / MaxMind MMDB（最大 192 MiB）。</p>
+          <p class="muted">DB-IP Lite 数据依据 <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> 提供，署名 <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a>；定位为估算，ASN 为 AS 归属而非精确 ISP。使用 MaxMind 请遵守 <a href="https://www.maxmind.com/en/geolite2/eula" target="_blank" rel="noopener">GeoLite2 许可</a>，旧版 GeoLite2 会自动清理。</p>
           <div id="geo-slots"></div>
           <p class="muted">This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com/" target="_blank" rel="noopener">MaxMind</a>（仅在使用时）。</p>
           <p id="geo-error" role="alert" class="auth-error"></p>
+          </div>
         </section>
-        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>配置导入与导出</h2><p>备份所有管理配置，包括账号、代理、重定向、证书申请、DNS 凭据、DDNS 和黑白名单。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div><p class="muted backup-note">备份含敏感凭据，请妥善保存。证书文件及环境变量需另行备份。</p></div>
-        <div class="panel surface settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral" id="settings-caddy-version">内置</span></div><p class="muted" id="settings-mode"></p></div>
         <button class="button secondary settings-logout" id="settings-logout">退出登录</button>
+        </div>
       </section>
-      <p id="message" class="message hidden" role="status"></p>
+      <p id="message" class="message hidden" role="status" aria-live="polite" aria-atomic="true"></p>
     </main>
   </div>
 
-  <dialog id="account-editor">
+  <dialog id="account-editor" aria-label="修改管理员账号">
     <form id="account-form" class="dialog-card">
       <div class="dialog-head"><div><h2>修改管理员账号</h2><p>验证当前密码后更新账号或密码</p></div><button class="icon-button account-cancel" type="button" aria-label="关闭">×</button></div>
       <label>管理员账号<input id="account-username" required maxlength="32" autocomplete="username"></label>
@@ -160,7 +187,7 @@
     </form>
   </dialog>
 
-  <dialog id="sensitive-editor">
+  <dialog id="sensitive-editor" aria-labelledby="sensitive-title">
     <form id="sensitive-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="sensitive-title">确认操作</h2><p id="sensitive-description"></p></div><button class="icon-button sensitive-cancel" type="button" aria-label="关闭">×</button></div>
       <label>当前管理员密码<input id="sensitive-password" type="password" required autocomplete="current-password"></label>
@@ -169,7 +196,7 @@
     </form>
   </dialog>
 
-  <dialog id="traffic-dialog"><form id="traffic-form" class="dialog-card">
+  <dialog id="traffic-dialog" aria-label="访问统计"><form id="traffic-form" class="dialog-card">
     <div class="dialog-head"><div><h2>访问统计</h2><p>仅记录方法、路径、来源域名、匿名访客标识和请求指标。路径中请勿包含密钥。</p></div></div>
     <label>采集范围<select id="traffic-mode"><option value="off">关闭</option><option value="all">全部站点（含新增）</option><option value="some">指定站点</option></select></label>
     <div id="traffic-sites" class="hidden"></div>
@@ -178,7 +205,7 @@
     <p class="auth-error" id="traffic-error" role="alert"></p>
     <div class="dialog-actions"><button type="button" class="button secondary" id="traffic-close">取消</button><button class="button primary" id="traffic-save">保存</button></div>
   </form></dialog>
-  <dialog id="batch-editor">
+  <dialog id="batch-editor" aria-labelledby="batch-title">
     <div class="dialog-card">
       <div class="dialog-head"><div><h2 id="batch-title"></h2><p>仅追加，存在错误时整批取消。请勿上传完整备份或密钥。</p></div></div>
       <label>每行填写域名、上游、可选启停和备注，空格分隔
@@ -194,7 +221,7 @@
       </div>
     </div>
   </dialog>
-  <dialog id="editor">
+  <dialog id="editor" aria-labelledby="dialog-title">
     <form id="site-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="dialog-title">添加子规则</h2><p id="site-address-preview">配置域名和目标服务</p></div><button class="icon-button cancel-edit" type="button" aria-label="关闭">×</button></div>
       <label>规则备注<input id="note" maxlength="120" placeholder="例如：NAS、家庭助手" autocomplete="off"></label>
@@ -233,7 +260,7 @@
     </form>
   </dialog>
 
-  <dialog id="redirect-editor">
+  <dialog id="redirect-editor" aria-labelledby="redirect-title">
     <form id="redirect-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="redirect-title">添加重定向</h2><p id="redirect-address-preview"></p></div><button class="icon-button redirect-cancel" type="button" aria-label="关闭">×</button></div>
       <label>监听端口<select id="redirect-listener"></select></label>
@@ -256,7 +283,7 @@
     </form>
   </dialog>
 
-  <dialog id="port-check-editor">
+  <dialog id="port-check-editor" aria-labelledby="port-check-title">
     <form id="port-check-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="port-check-title">公网端口检测</h2><p>从外部网络验证 TCP 端口是否可连接</p></div><button class="icon-button port-check-cancel" type="button" aria-label="关闭">×</button></div>
       <label>地址类型<select id="port-check-family"><option value="ipv4">IPv4</option><option value="ipv6">IPv6</option></select></label>
@@ -271,7 +298,7 @@
 
   <dialog id="group-editor"><form id="group-form" class="dialog-card"><div class="dialog-head"><div><h2 id="group-title">添加监听端口</h2><p id="group-description"></p></div><button class="icon-button group-cancel" type="button" aria-label="关闭">×</button></div><div class="form-grid"><label>监听协议<select id="group-scheme"><option value="https">HTTPS</option><option value="http">HTTP</option></select></label><label>监听端口<input id="group-port" type="number" required min="1" max="65535"></label></div><label>端口名称（可选）<input id="group-name" maxlength="80" placeholder="例如 NAS、家用服务"></label><label>黑白名单<select id="group-access"></select></label><label class="switch-row"><input id="group-enabled" type="checkbox" checked><span>启用监听端口</span></label><p class="hint">同一端口可配置多个域名子规则。至少有一条启用的子规则时才启动监听。HTTPS 自动重定向。</p><p id="group-error" class="auth-error" role="alert"></p><div class="dialog-actions"><button class="button secondary group-cancel" type="button">取消</button><button class="button primary" id="group-save" type="submit">保存端口</button></div></form></dialog>
 
-  <dialog id="access-editor">
+  <dialog id="access-editor" aria-labelledby="access-title">
     <form id="access-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="access-title">添加黑白名单</h2><p>配置可复用的 IP 访问控制规则</p></div><button class="icon-button access-cancel" type="button" aria-label="关闭">×</button></div>
       <label>名单名称<input id="access-name" required maxlength="80" placeholder="例如 内网访问、阻止恶意 IP"></label>
@@ -295,13 +322,13 @@
     </form>
   </dialog>
 
-  <dialog id="access-bans"><section class="dialog-card">
+  <dialog id="access-bans" aria-label="自动封禁记录"><section class="dialog-card">
     <div class="dialog-head"><div><h2>自动封禁记录</h2><p id="access-bans-title"></p></div><button class="icon-button ban-close" type="button" aria-label="关闭">×</button></div>
     <div id="access-bans-list" class="table-list"></div>
     <div class="dialog-actions"><button class="button secondary ban-close" type="button">关闭</button><button class="button secondary" id="access-bans-refresh" type="button">刷新</button></div>
   </section></dialog>
 
-  <dialog id="runtime-editor">
+  <dialog id="runtime-editor" aria-label="运行设置">
     <form id="runtime-form" class="dialog-card">
       <div class="dialog-head"><h2>运行设置</h2><button type="button" class="icon-button runtime-close" aria-label="关闭">×</button></div>
       <label>管理面板监听端口<input id="runtime-port" type="number" min="1" max="65535" inputmode="numeric"></label>
@@ -315,14 +342,14 @@
       <div class="dialog-actions"><button type="button" class="button secondary runtime-close">取消</button><button class="button primary" id="runtime-save" type="submit">保存</button></div>
     </form>
   </dialog>
-  <dialog id="ddns-history-editor">
+  <dialog id="ddns-history-editor" aria-label="DDNS 运行记录">
     <section class="dialog-card">
       <div class="dialog-head"><div><h2>DDNS 运行记录</h2><p>最近 50 条，本次运行期间保留</p></div><button type="button" class="icon-button ddns-history-close" aria-label="关闭">×</button></div>
       <div id="ddns-history-list" class="table-list" aria-live="polite"></div>
       <div class="dialog-actions"><button type="button" class="button secondary ddns-history-close">关闭</button><button type="button" class="button secondary" id="ddns-history-refresh">刷新</button></div>
     </section>
   </dialog>
-  <dialog id="ddns-editor">
+  <dialog id="ddns-editor" aria-labelledby="ddns-title">
     <form id="ddns-form" class="dialog-card">
       <div class="dialog-head"><div><h2 id="ddns-title">添加 DDNS</h2><p>自动保持 DNS 记录与公网 IP 一致</p></div><button type="button" id="ddns-close" class="icon-button" aria-label="关闭">×</button></div>
       <label>DNS 服务商<select id="job-provider" data-dns-provider></select></label>

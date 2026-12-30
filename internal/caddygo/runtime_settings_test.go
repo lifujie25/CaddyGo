@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 )
@@ -69,8 +70,11 @@ func TestRuntimeSettingsPersistence(t *testing.T) {
 		t.Fatal("the pending panel port was accepted as a proxy listener")
 	}
 	info, err := os.Stat(filepath.Join(m.data, runtimeSettingsName))
-	if err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("settings file: %v, %v", info, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatalf("settings file permissions: %v", info.Mode().Perm())
 	}
 	reloaded, err := newManager(m.data)
 	if err != nil {

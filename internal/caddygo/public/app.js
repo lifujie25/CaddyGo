@@ -2,6 +2,12 @@ const state = { sites: [], listeners: [], jobs: [], providers: [], certificates:
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
 const providerLabels = {cloudflare:'Cloudflare',alidns:'阿里云',tencentcloud:'腾讯云 DNSPod',dnspod:'DNSPod.CN'};
+const providerIcons = {
+  cloudflare:{src:'provider-cloudflare.png',alt:'Cloudflare 标志'},
+  alidns:{src:'provider-alidns.ico',alt:'阿里云标志'},
+  tencentcloud:{src:'provider-tencentcloud.ico',alt:'腾讯云标志'},
+  dnspod:{src:'provider-dnspod.ico',alt:'DNSPod 标志'}
+};
 const pageInfo = {
   overview:['总览','查看网络服务的运行概况。'],
   proxy:['反向代理','按监听端口管理域名和上游服务。'],
@@ -21,6 +27,8 @@ let toastTimer;
 function message(text,error=false){
   const target=$('message');
   target.textContent=text;target.className='message'+(error?' error':'');
+  target.setAttribute('role',error?'alert':'status');
+  target.setAttribute('aria-live',error?'assertive':'polite');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>target.classList.add('hidden'),5000);
 }
 async function request(url,options={}){
@@ -30,10 +38,17 @@ async function request(url,options={}){
   return data;
 }
 const mobileNav = matchMedia('(max-width: 650px)');
+document.querySelectorAll('dialog').forEach(dialog=>{
+  if(dialog.hasAttribute('aria-label')||dialog.hasAttribute('aria-labelledby'))return;
+  const title=dialog.querySelector('h2');
+  if(title?.id)dialog.setAttribute('aria-labelledby',title.id);
+  else if(title)dialog.setAttribute('aria-label',title.textContent.trim());
+});
 function setMobileMenu(open, restoreFocus=false){
   open=mobileNav.matches&&open;
   $('app').classList.toggle('nav-open',open);
   $('mobile-menu-toggle').setAttribute('aria-expanded',String(open));
+  $('mobile-menu-toggle').setAttribute('aria-label',open?'关闭菜单':'打开菜单');
   $('sidebar').inert=mobileNav.matches&&!open;
   if(open)$('sidebar').querySelector('.nav-item.active')?.focus();
   else if(restoreFocus&&mobileNav.matches)$('mobile-menu-toggle').focus();
@@ -47,6 +62,7 @@ function setPage(page){
   state.page=page;
   if(page==='overview')loadTraffic();
   document.querySelectorAll('.page').forEach(node=>node.classList.toggle('hidden',node.id!==`page-${page}`));
+  document.querySelectorAll('[data-page-actions]').forEach(node=>node.classList.toggle('hidden',node.dataset.pageActions!==page));
   document.querySelectorAll('[data-page]').forEach(node=>{
     const active=node.dataset.page===page;node.classList.toggle('active',active);
     if(active)node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');
@@ -387,29 +403,34 @@ function syncProviderHelp(select){
   $(`${select.id}-help`).classList.toggle('hidden',!missing&&!empty);
 }
 function renderProviders(){
-  const configs={cloudflare:['CF_API_TOKEN'],alidns:['ALIYUN_ACCESS_KEY_ID','ALIYUN_ACCESS_KEY_SECRET'],tencentcloud:['TENCENTCLOUD_SECRET_ID','TENCENTCLOUD_SECRET_KEY'],dnspod:['DNSPOD_TOKEN']};
   const container=$('provider-list');container.replaceChildren();
   state.providers.forEach(p=>{
-    const card=document.createElement('article');card.className='provider-card surface';
-    card.innerHTML=`<span class="metric-icon ${p.name==='cloudflare'?'blue':p.name==='alidns'?'violet':'cyan'}">⌁</span><h2>${esc(providerLabels[p.name]||p.name)}</h2><p class="muted">DNS-01 · A / AAAA</p>${(configs[p.name]||[]).map(v=>`<code>${v}</code>`).join('')}<div class="provider-actions">${tag(p.configured?'已填写':'未配置',p.configured?'':'off')}</div>`;
-    card.querySelector('.provider-actions').append(actionButton(p.configured?'更新凭据':'填写凭据',()=>openProvider(p.name)));
+    const label=providerLabels[p.name]||p.name;
+    const icon=providerIcons[p.name];
+    const card=document.createElement('article');card.className='provider-card provider-row';
+    card.innerHTML=`<div class="provider-head"><span class="provider-icon">${icon?`<img src="${icon.src}" alt="${esc(icon.alt)}" width="28" height="28">`:``}</span><div class="provider-title"><h2>${esc(label)}</h2><p class="muted">DNS-01 · A / AAAA</p></div></div><div class="provider-actions">${tag(p.configured?'已填写':'未配置',p.configured?'':'off')}</div>`;
+    card.querySelector('.provider-actions').append(actionButton(p.configured?'更新凭据':'填写凭据',()=>openProvider(p.name),'provider-cta'));
     container.append(card);
   });
 }
 async function refresh(){
+  $('main-content').setAttribute('aria-busy','true');
   try{
     const [sites,status,jobs,certificates,listeners,accessPolicies]=await Promise.all([request('/api/sites'),request('/api/status'),request('/api/ddns'),request('/api/certificates'),request('/api/listeners'),request('/api/access-policies'),loadProviders()]);
     Object.assign(state,{sites,jobs,certificates,listeners,accessPolicies,mode:status.mode,realCertificates:status.realCertificates,realDDNS:status.realDDNS});
     $('status').textContent=status.message;$('status').className='engine-state '+(status.reachable?'ok':'');
-    $('header-status-text').textContent=status.mode==='preview'?(state.realCertificates?'本地监听 · ACME 已启用':'本地预览 · 引擎就绪'):status.mode==='skip'?'本地预览':status.reachable?'运行正常':'引擎异常';
+    const statusText=status.mode==='preview'?(state.realCertificates?'本地监听 · ACME 已启用':'本地预览 · 引擎就绪'):status.mode==='skip'?'本地预览':status.reachable?'运行正常':'引擎异常';
+    $('header-status-text').textContent=statusText;$('overview-status-text').textContent=statusText;
     document.querySelector('.header-status').classList.toggle('error',!status.reachable&&status.mode==='production');
+    document.querySelector('.overview-status-state').classList.toggle('error',!status.reachable&&status.mode==='production');
     $('settings-mode').textContent=status.message;
     $('settings-caddy-version').textContent=status.caddyVersion?`Caddy ${status.caddyVersion}`:'内置';
     $('engine-version').textContent=status.caddyVersion?`Caddy ${status.caddyVersion}`:'内置代理引擎';
     renderOverview();renderSites();renderRedirects();renderCertificates();renderManagedCertificates();renderJobs();renderProviders();renderAccessPolicies();
   }catch(error){if(error.status===401)return showAuth('login','登录已过期，请重新登录。');message(error.message,true);}
+  finally{$('main-content').removeAttribute('aria-busy');}
 }
-function navigate(page){setPage(page);if(location.hash!==`#${page}`)location.hash=page;}
+function navigate(page){setPage(page);if(location.hash!==`#${page}`)location.hash=page;if(page!=='settings/geoip')$('page-title').focus({preventScroll:true});}
 function matchingCertificate(domain,editing=null){
   domain=domain.trim().toLowerCase();
   const dot=domain.indexOf('.');
@@ -587,7 +608,7 @@ $('ddns-form').onsubmit=async event=>{
     $('ddns-editor').close();navigate('ddns');message('DDNS 任务已保存');await refresh();
   }catch(error){$('ddns-error').textContent=error.message;}finally{$('ddns-save').disabled=false;}
 };
-document.querySelectorAll('[data-page],[data-jump]').forEach(button=>button.onclick=()=>{const fromMenu=mobileNav.matches&&button.hasAttribute('data-page');navigate(button.dataset.page||button.dataset.jump);if(fromMenu)$('mobile-menu-toggle').focus();});
+document.querySelectorAll('[data-page],[data-jump]').forEach(button=>button.onclick=()=>navigate(button.dataset.page||button.dataset.jump));
 $('mobile-menu-toggle').onclick=()=>setMobileMenu(!$('app').classList.contains('nav-open'),true);
 $('nav-backdrop').onclick=()=>setMobileMenu(false,true);
 mobileNav.addEventListener('change',()=>setMobileMenu(false));
@@ -1057,6 +1078,8 @@ function trafficChoices(id,items){
 }
 async function loadTraffic(){
   const version=++trafficVersion;
+  $('traffic').setAttribute('aria-busy','true');
+  if(!trafficReport)$('traffic-state').textContent='正在加载访问分析…';
   trafficChoices('traffic-domain',[...new Set(state.sites.map(s=>s.domain))].sort());
   trafficChoices('traffic-port',state.listeners.map(l=>String(l.port)));
   const params=new URLSearchParams(['hours','domain','port'].map(k=>[k,$('traffic-'+k).value]));
@@ -1073,6 +1096,7 @@ async function loadTraffic(){
     $('traffic-cards').innerHTML=cards.map(([name,value])=>'<div><span>'+name+'</span><strong>'+value+'</strong></div>').join('');
     renderTrafficPlots();
   }catch(e){if(version===trafficVersion){$('traffic-data').classList.add('hidden');$('traffic-state').textContent=e.message;}}
+  finally{if(version===trafficVersion)$('traffic').removeAttribute('aria-busy');}
 }
 function renderTrafficPlots(){
   const report=trafficReport;
@@ -1095,6 +1119,7 @@ function renderTrafficPlots(){
   list.replaceChildren(...entries.map(([name,n])=>{
     const row=document.createElement('div'),meter=document.createElement('progress');
     meter.value=n;meter.max=entries[0][1];
+    meter.setAttribute('aria-label',`${name}：${n.toLocaleString()}`);
     row.innerHTML='<span>'+esc(name)+'</span><b>'+n.toLocaleString()+'</b>';
     row.append(meter);return row;
   }));
@@ -1132,7 +1157,7 @@ $('traffic-form').onsubmit=async event=>{
   finally{$('traffic-save').disabled=false;}
 };
 
-const geoLabels={Country:'国家或地区 · 约 3 MB',ASN:'网络运营商 · 约 8.5 MB',City:'城市 · 约 50 MB'};
+const geoLabels={Country:'国家或地区 · DB-IP Lite',ASN:'网络运营商（AS 归属） · DB-IP Lite',City:'城市估算 · DB-IP Lite（约 120 MB）'};
 let geoRefreshID=0;
 async function geoRefresh(){
   const refreshID=++geoRefreshID;
@@ -1142,12 +1167,12 @@ async function geoRefresh(){
     for(const [kind,s] of Object.entries(slots)){
       const row=$('geo-'+kind);
       if(!row)continue;
-      const details=[{off:'已关闭',local:'本地上传',auto:'官方更新'}[s.Mode],s.Version,s.Size?trafficBytes(s.Size):'未安装',s.Updated?new Date(s.Updated*1000).toLocaleString():'',s.Error];
-      if(s.Busy)details.push('处理中 '+trafficBytes(s.Bytes)+(s.Total>0?' / '+trafficBytes(s.Total):''));
+      const details=[s.State,s.Source,s.Version,s.Size?trafficBytes(s.Size):'',s.Updated?new Date(s.Updated*1000).toLocaleString():'',s.Error];
+      if(s.Busy)details.push('下载中 '+trafficBytes(s.Bytes)+(s.Total>0?' / '+trafficBytes(s.Total):''));
       row.querySelector('p').textContent=details.filter(Boolean).join(' · ');
       row.querySelector('input').hidden=s.Mode!=='local'||s.Busy;
-      const download=row.querySelector('[data-mode="auto"]');
-      download.textContent=s.Mode==='auto'&&s.Size?'检查更新':'开启并下载';
+      row.querySelector('[data-mode="dbip"]').textContent=s.Mode==='dbip'&&s.Size?'检查 DB-IP 更新':'开启并下载（DB-IP 免账号）';
+      row.querySelector('[data-mode="auto"]').textContent=s.Mode==='auto'&&s.Size?'检查 MaxMind 更新':'MaxMind 更新（需凭据）';
       for(const button of row.querySelectorAll('button'))button.disabled=s.Busy&&button.dataset.mode!=='off';
     }
   }catch(e){if(refreshID===geoRefreshID)$('geo-error').textContent=e.message;}
@@ -1169,8 +1194,9 @@ $('geo-slots').replaceChildren(...Object.entries(geoLabels).map(([kind,title])=>
   const row=document.createElement('section');
   row.id='geo-'+kind;
   row.innerHTML='<strong>'+title+'</strong><p class="muted"></p><div class="traffic-filters"></div>';
-  for(const [mode,label] of Object.entries({off:'关闭',local:'本地上传',auto:'开启并下载',clean:'清理'})){
+  for(const [mode,label] of Object.entries({off:'关闭',dbip:'开启并下载（DB-IP 免账号）',auto:'MaxMind 更新（需凭据）',local:'本地上传',clean:'清理'})){
     const button=document.createElement('button');button.className='button secondary';button.dataset.mode=mode;
+    if(mode==='dbip')button.className='button primary';
     button.textContent=label;button.onclick=()=>geoAction(kind,mode);row.querySelector('div').append(button);
   }
   const input=document.createElement('input');input.type='file';input.accept='.mmdb';input.hidden=true;

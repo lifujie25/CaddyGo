@@ -56,6 +56,8 @@ sudo systemctl restart caddygo
 
 服务商页面仅显示凭据配置状态，不回显密钥。在「证书管理」选择申请证书可直接填写 `*.example.com`，并可同时申请根域名证书；无需创建反代站点。泛域名覆盖一级子域名，根域名需要另一张证书。DDNS 只需填写完整记录域名（如 `home.example.com`）并选择 A、AAAA 或同时选择两种类型，解析区域默认按公共后缀规则推断，也可在高级设置手动填写委托子域。任务会通过 HTTPS 公网 IP 服务获取对应协议的出口地址，查询现有记录，仅在值变化时写入，或在记录不存在时创建。同域名的反代规则共享 DDNS 任务，在子规则编辑器可分别启停 IPv4（A）与 IPv6（AAAA），并同步到动态 DNS 列表。请为每个任务分配唯一记录，DNSPod 使用默认线路。多个同名同类型记录出现时任务会报告失败。DDNS 的删除操作仅移除定时任务，DNS 记录需在服务商侧维护。
 
+「DNS 服务商」卡片使用随程序分发的本地品牌标志，仅用于识别对应服务商，不表示赞助或官方合作。商标归属及素材来源：Cloudflare（Cloudflare, Inc.，[favicon.ico](https://www.cloudflare.com/favicon.ico)）、阿里云（Alibaba Cloud，[favicon.ico](https://img.alicdn.com/tfs/TB1_ZXuNcfpK1RjSZFOXXa6nFXa-32-32.ico)）、腾讯云（Tencent Cloud，[favicon.ico](https://cloudcache.tencent-cloud.com/qcloud/favicon.ico?t=201902181234)）、DNSPod（DNSPod / 腾讯云，[dnspod.ico](https://cloudcache.tencent-cloud.com/open_proj/proj_qcloud_v2/tc-console/dnspod/gateway/css/img/dnspod.ico)）。
+
 在「动态 DNS → 取址设置」可分别选择 IPv4、IPv6 的优先查询源。IPv4 支持 IPW、DNSPod、AWS Check IP、3322 和 ipify，IPv6 支持 IPW、DNSPod 和 ipify。优先源不可用时自动尝试备用接口，对应地址族全部失败时保留该类型的 DNS 记录。「运行记录」显示本次进程启动后的最近 50 条结果，包含地址、来源和失败原因。
 
 要直接发布 NAS 网卡上的公网 IPv6，可在「取址设置」填写网卡名，并可按 IPv6 前缀筛选地址。留空时沿用 `CADDYGO_DDNS_IPV6_INTERFACE`。官方 Docker Compose 使用 Host 网络，可直接读取宿主机网卡。HTTPS 查询需要 IPv6 出站路由。发布 AAAA 前请确认目标服务和防火墙允许公网 IPv6 入站。
@@ -262,17 +264,19 @@ app.example.org https://localhost:9443 on 应用
 
 - 首页按域名、实际端口和时间联动。24 小时按 UTC 小时分组，7 天和 30 天按 UTC 日分组，均含当前未结束的区间。历史不足时空时段显示为零。泛域名按配置的规则合并。请求量含爬虫，访问来源仅统计有效 Referer 主机。4xx 和 5xx 各除以请求总数。
 - 访客按 Caddy 客户端 IP 的带密钥摘要估算，跨时段合并去重。共享 IP、代理和地址变化会影响结果，请正确设置可信代理。耗时为 Caddy 处理时间，P95 显示按 2 的幂分桶的上限，热门路径与来源采用有界近似排行。
+- 访问分析默认关闭，仅分析开启后产生的新流量。页面展示地理数据时保留 [DB-IP](https://db-ip.com)（CC BY 4.0）及 MaxMind 的可点击署名；城市定位为估算，ASN 表示 AS 归属而非精确 ISP。
 - 只保存脱敏后的 JSON 行，不保存请求头、响应头、查询串、原始 IP 或正文。路径仍可能含有个人信息，避免在路径中放令牌。保护好数据目录和数据库。代理错误日志默认过滤请求对象。
 - 后台最多排队 256 条，每条原始日志上限 64 KiB，满载跳过并计数。正常约 3 秒或累计 256 KiB 后批量写入，异常退出可能丢失尚未刷盘的数据。SQLite 中按小时聚合，读取进度和汇总在同一事务提交。重启从已提交位置续读，压缩文件不再重放。
 - 数据目录下 access-logs 按 UTC 日期或约 1 MiB 轮转，旧段 gzip 压缩，默认保留 7 天、总量 64 MiB，可选 1–90 天、4–4096 MiB。后台定期清理，轮转时可短暂超过容量。容量只约束日志文件，SQLite 汇总另按天删除，数据库页可能保留供后续复用。升级到本功能后数据库版本为 8，回退旧程序前请恢复升级前的匹配数据库备份。
 
 ## GeoIP（可选）
 
-在「系统设置 → GeoIP 数据库」分别选择 Country、ASN、City。总览的「GeoIP 设置」可以直接跳到这里。默认全部关闭，发布包和镜像不含 MMDB。启用后仅在访问分析处理新记录时本地查询，历史数据不补算。国家、城市和 ASN 在排行下拉框查看。城市仅为估算，不代表用户精确位置。
+在「系统设置 → GeoIP 数据库」分别选择 Country、ASN、City，每种库可独立开关。总览的「GeoIP 设置」可以直接跳到这里。默认全部关闭，发布包和镜像不含 MMDB；只有用户主动启用时才按需下载。启用后仅在访问分析处理新记录时本地查询，历史数据不补算。国家、城市和 ASN 在排行下拉框查看。城市仅为估算，不代表用户精确位置，ASN 表示 AS 归属而非精确 ISP。
 
-- 本地上传模式支持对应类型的合法 GeoLite2 或 GeoIP2 MMDB，最大 192 MiB。请自行确认许可并定期更新。仅在可信 HTTPS 或本机面板上传。
-- 官方更新模式读取服务端环境变量 `CADDYGO_MAXMIND_ACCOUNT_ID`、`CADDYGO_MAXMIND_LICENSE_KEY`，请用受保护的环境文件或部署系统的密钥管理功能注入，不写入仓库、命令行或浏览器。面板不提供凭据读取接口。点击「开启并下载」即授权从 MaxMind 下载相应 GeoLite2 数据。启动、主动更新或每 6 小时检查版本。遵守[官方更新说明](https://dev.maxmind.com/geoip/updating-databases/)及[使用限制](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/)，避免反复触发下载。
-- 文件保存在数据目录 geoip 下。校验结构、类型和构建日期后同目录替换。内存映射，最多缓存 4096 个 IP 的查询结果。关闭取消更新、停止查询并清空缓存，清理按钮删除对应库。作为保守策略，运行中按构建日期满 29 天清理 GeoLite2，包含已关闭的库。若服务长期停机，请自行按许可清理旧文件及备份。
+- **默认免账号下载（DB-IP Lite）**：点击「开启并下载（DB-IP 免账号）」即授权从 [DB-IP Lite 官方来源](https://db-ip.com/db/lite.php) 下载对应库，无需注册或凭据。只访问固定 `https://download.db-ip.com/free/dbip-<country|asn|city>-lite-YYYY-MM.mmdb.gz`（UTC 年月），拒绝重定向和任意用户 URL。按检查只有新月份才下载；月初当月尚未发布时，仅在固定 404 下有限回退上个月，其他网络异常不隐藏。下载为单个 gzip 压缩的 MMDB（压缩上限 96 MiB、解压上限 192 MiB），校验完整文件、库种、构建时间和查询字段后替换；失败、取消或文件被占用时保留旧库。DB-IP Lite 依据 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 提供，使用成果页面展示 [DB-IP](https://db-ip.com) 官网署名链接；定位为估算，ASN 为 AS 归属而非精确 ISP。DB-IP 不适用 MaxMind 的 29 天清理规则。
+- **MaxMind 高级可选项**：界面明确标注的「MaxMind 更新（需凭据）」保留原有自动模式，读取服务端环境变量 `CADDYGO_MAXMIND_ACCOUNT_ID`、`CADDYGO_MAXMIND_LICENSE_KEY`，请用受保护的环境文件或部署系统的密钥管理功能注入，不写入仓库、命令行或浏览器。面板不提供凭据读取接口。已有本地/自动 MaxMind 设置继续按原方式工作。遵守[官方更新说明](https://dev.maxmind.com/geoip/updating-databases/)及[使用限制](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/)，避免反复触发下载；This product includes GeoLite2 data created by MaxMind, available from [MaxMind](https://www.maxmind.com/)（仅在使用时）。
+- **本地上传**：支持对应库种的合法 DB-IP Lite 或 MaxMind GeoLite2 / GeoIP2 MMDB，最大 192 MiB，按库种拒绝损坏或错库文件。请自行确认许可并定期更新。仅在可信 HTTPS 或本机面板上传。
+- 文件保存在数据目录 geoip 下，通过私有临时文件原子替换并重新打开。内存映射，最多缓存 4096 个 IP 的查询结果。关闭取消更新、停止查询并清空缓存，清理按钮删除对应库及其版本记录。作为保守策略，运行中按构建日期满 29 天清理 GeoLite2，包含已关闭的库。若服务长期停机，请自行按许可清理旧文件及备份。
 - 测试可设置 `CADDYGO_TEST_COUNTRY_FIXTURE` 指向 [MaxMind 公开测试库](https://github.com/maxmind/MaxMind-DB/tree/main/test-data) GeoIP2-Country-Test.mmdb，再执行检查。测试文件不随项目分发。
 
 ## 反代子规则访问保护

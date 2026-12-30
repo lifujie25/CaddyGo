@@ -121,15 +121,19 @@ func TestTrafficRecoveryRotationAndQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
 	z, err := gzip.NewReader(f)
 	if err != nil {
+		if closeErr := f.Close(); closeErr != nil {
+			t.Fatalf("gzip reader: %v; close archive: %v", err, closeErr)
+		}
 		t.Fatal(err)
 	}
-	if n, err := io.Copy(io.Discard, z); err != nil || n == 0 {
-		t.Fatal(n, err)
+	archiveBytes, copyErr := io.Copy(io.Discard, z)
+	gzipErr := z.Close()
+	fileErr := f.Close()
+	if copyErr != nil || archiveBytes == 0 || gzipErr != nil || fileErr != nil {
+		t.Fatalf("archive read: bytes=%d copy=%v gzip close=%v file close=%v", archiveBytes, copyErr, gzipErr, fileErr)
 	}
-	z.Close()
 	old := now.Add(-48 * time.Hour)
 	if err := os.Chtimes(files[0], old, old); err != nil {
 		t.Fatal(err)

@@ -22,17 +22,23 @@ import (
 var geoKinds = []string{"Country", "ASN", "City"}
 
 const geoMax = 192 << 20
+const geoDBIPCompressedMax = 96 << 20
+
+// geoHTTPClient is only overridden by tests to inject a controlled transport.
+var geoHTTPClient *http.Client
 
 type geoLocation struct{ Country, City, ASN string }
 type geoStatus struct {
-	Mode, Version, Error        string
-	Bytes, Total, Size, Updated int64
-	Busy                        bool
+	Mode, Source, State, Version, Error string
+	Bytes, Total, Size, Updated         int64
+	Busy                                bool
 }
 type geoSlot struct {
 	geoStatus
-	reader *mmdb.Reader
-	cancel context.CancelFunc
+	reader    *mmdb.Reader
+	cancel    context.CancelFunc
+	dbipMonth string
+	task      uint64
 }
 type geoState struct {
 	mu      sync.Mutex
@@ -51,6 +57,66 @@ func (g *geoState) closeReader(s *geoSlot) {
 	}
 	clear(g.cache)
 }
+func geoValidMode(mode string) bool {
+	return slices.Contains([]string{"off", "local", "auto", "dbip"}, mode)
+}
+
+const geoDBIPOfficialASNType = "DBIP-ASN-Lite (compat=GeoLite2-ASN)"
+
+func geoAllowedDatabaseType(kind, mode, databaseType string) bool {
+	dbipType := "DBIP-" + kind + "-Lite"
+	if kind == "ASN" && databaseType == geoDBIPOfficialASNType {
+		dbipType = databaseType
+	}
+	switch mode {
+	case "dbip":
+		return databaseType == dbipType
+	case "auto":
+		return databaseType == "GeoLite2-"+kind
+	case "local":
+		return databaseType == "GeoLite2-"+kind || databaseType == "GeoIP2-"+kind || databaseType == dbipType
+	default:
+		return true
+	}
+}
+func geoDatabaseSource(mode, databaseType string) string {
+	source := "MaxMind"
+	if strings.HasPrefix(databaseType, "DBIP-") {
+		source = "DB-IP Lite"
+	}
+	if mode == "local" {
+		return "本地上传 · " + source
+	}
+	return source
+}
+func (s *geoSlot) status() geoStatus {
+	st := s.geoStatus
+	if st.Source == "" {
+		switch st.Mode {
+		case "dbip":
+			st.Source = "DB-IP Lite"
+		case "auto":
+			st.Source = "MaxMind GeoLite2"
+		case "local":
+			st.Source = "本地 MMDB"
+		}
+	}
+	switch {
+	case st.Busy:
+		st.State = "下载中"
+	case st.Size > 0 && st.Error != "":
+		st.State = "更新失败，保留旧库"
+	case st.Size > 0:
+		st.State = "已成功"
+	case strings.HasPrefix(st.Error, "旧版已清理"):
+		st.State = "已过期清理"
+	case st.Error != "":
+		st.State = "更新失败"
+	default:
+		st.State = "未下载"
+	}
+	return st
+}
 func (m *manager) initGeo() {
 	g := &m.geo
 	g.cache = map[netip.Addr]geoLocation{}
@@ -60,9 +126,10 @@ func (m *manager) initGeo() {
 		g.slots[kind] = s
 		s.Mode = "off"
 		raw, err := os.ReadFile(filepath.Join(m.geoDir(), kind+".mode"))
-		if err == nil && (string(raw) == "local" || string(raw) == "auto") {
+		if err == nil && geoValidMode(string(raw)) {
 			s.Mode = string(raw)
 		}
+		s.dbipMonth = m.readDBIPMonth(kind)
 		m.openGeo(kind, s)
 	}
 }
@@ -75,11 +142,30 @@ func (m *manager) openGeo(kind string, s *geoSlot) {
 	db, err := mmdb.Open(p)
 	if err != nil {
 		s.Error = "无法打开数据库"
+		s.Source = ""
+		return
+	}
+	name := db.Metadata.DatabaseType
+	if !geoAllowedDatabaseType(kind, s.Mode, name) {
+		db.Close()
+		s.Error = "数据库类型与当前模式不匹配"
+		s.Source = ""
 		return
 	}
 	s.Size = info.Size()
 	s.Updated = info.ModTime().Unix()
-	s.Version = db.Metadata.DatabaseType + " · " + db.Metadata.BuildTime().UTC().Format("2006-01-02")
+	s.Source = geoDatabaseSource(s.Mode, name)
+	build := db.Metadata.BuildTime().UTC()
+	if strings.HasPrefix(name, "DBIP-") {
+		month := build.Format("2006-01")
+		if saved := m.readDBIPMonth(kind); geoValidMonth(saved) {
+			month = saved
+		}
+		s.dbipMonth = month
+		s.Version = name + " · " + month
+	} else {
+		s.Version = name + " · " + build.Format("2006-01-02")
+	}
 	if s.Mode != "off" {
 		s.reader = db
 	} else {
@@ -105,13 +191,14 @@ func (m *manager) geoLoop(ctx context.Context) {
 						s.Version = ""
 						s.Size = 0
 						s.Updated = 0
+						s.Source = ""
 						s.Error = "旧版已清理，请更新数据库"
 					} else {
 						s.Error = "过期库清理失败"
 					}
 				}
 			}
-			if s.Mode == "auto" && !s.Busy {
+			if (s.Mode == "auto" || s.Mode == "dbip" && m.dbipNeedsUpdate(kind, s)) && !s.Busy {
 				m.startGeo(kind, s)
 			}
 		}
@@ -182,7 +269,7 @@ func (m *manager) geoInfo(w http.ResponseWriter, r *http.Request) {
 	defer g.mu.Unlock()
 	result := map[string]geoStatus{}
 	for kind, s := range g.slots {
-		result[kind] = s.geoStatus
+		result[kind] = s.status()
 	}
 	jsonResponse(w, 200, result)
 }
@@ -194,7 +281,7 @@ func (m *manager) geoSettings(w http.ResponseWriter, r *http.Request) {
 	if !body(w, r, &in) {
 		return
 	}
-	if !slices.Contains(geoKinds, in.Kind) || !slices.Contains([]string{"off", "local", "auto"}, in.Mode) || (in.Clean && in.Mode != "off") {
+	if !slices.Contains(geoKinds, in.Kind) || !geoValidMode(in.Mode) || (in.Clean && in.Mode != "off") {
 		fail(w, 400, "无效的数据库选项")
 		return
 	}
@@ -228,74 +315,132 @@ func (m *manager) geoSettings(w http.ResponseWriter, r *http.Request) {
 	if s.cancel != nil {
 		s.cancel()
 	}
+	s.task++
+	s.Busy = false
+	s.cancel = nil
 	g.closeReader(s)
 	s.Mode = in.Mode
 	s.Error = ""
+	s.Source = ""
 	if in.Clean {
-		if err := os.Remove(m.geoPath(in.Kind)); err != nil && !os.IsNotExist(err) {
+		err := os.Remove(m.geoPath(in.Kind))
+		if err != nil && !os.IsNotExist(err) {
+			fail(w, 500, "已关闭，文件清理失败")
+			return
+		}
+		if err = os.Remove(m.geoDBIPMonthPath(in.Kind)); err != nil && !os.IsNotExist(err) {
 			fail(w, 500, "已关闭，文件清理失败")
 			return
 		}
 		s.Size = 0
 		s.Updated = 0
 		s.Version = ""
+		s.Source = ""
+		s.dbipMonth = ""
 	} else if s.Mode != "off" {
 		m.openGeo(in.Kind, s)
 	}
-	if s.Mode == "auto" {
+	if s.Mode == "auto" || s.Mode == "dbip" {
 		m.startGeo(in.Kind, s)
 	}
-	jsonResponse(w, 200, s.geoStatus)
+	jsonResponse(w, 200, s.status())
 }
 
 func (m *manager) startGeo(kind string, s *geoSlot) {
+	g := &m.geo
+	if s.Busy || g.closing {
+		return
+	}
+	if s.Mode == "dbip" && !m.dbipNeedsUpdate(kind, s) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	s.cancel = cancel
+	s.task++
+	task := s.task
+	mode := s.Mode
 	s.Busy = true
 	s.Error = ""
 	s.Bytes = 0
 	s.Total = 0
-	g := &m.geo
 	g.wg.Add(1)
 	go func() {
 		defer g.wg.Done()
 		defer cancel()
-		err := m.downloadGeo(ctx, kind, s)
+		var err error
+		if mode == "dbip" {
+			err = m.downloadDBIPForTask(ctx, kind, s, task)
+		} else {
+			err = m.downloadGeoForTask(ctx, kind, s, task)
+		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if s.task != task {
+			return
+		}
 		s.Busy = false
 		s.cancel = nil
-		if err != nil && s.Mode != "off" {
-			s.Error = "官方更新失败，请检查凭据、网络、磁盘或数据库版本"
+		if err != nil && s.Mode == mode {
+			if mode == "dbip" {
+				s.Error = "DB-IP 更新失败，请检查网络或稍后重试"
+				if s.reader != nil {
+					s.Error += "，已保留旧库"
+				}
+			} else {
+				s.Error = "官方更新失败，请检查凭据、网络、磁盘或数据库版本"
+			}
 		}
 	}()
 }
 
 type geoProgress struct {
 	io.Reader
-	g *geoState
-	s *geoSlot
+	g    *geoState
+	s    *geoSlot
+	task uint64
 }
 
 func (p geoProgress) Read(buf []byte) (int, error) {
 	n, e := p.Reader.Read(buf)
 	p.g.mu.Lock()
-	p.s.Bytes += int64(n)
+	if p.s.task == p.task {
+		p.s.Bytes += int64(n)
+	}
 	p.g.mu.Unlock()
 	return n, e
 }
+
+func (m *manager) currentGeoTask(s *geoSlot) uint64 {
+	m.geo.mu.Lock()
+	defer m.geo.mu.Unlock()
+	return s.task
+}
+
+func geoTaskCurrent(s *geoSlot, task uint64, mode string) bool {
+	return s != nil && s.task == task && s.Mode == mode
+}
+
 func (m *manager) downloadGeo(ctx context.Context, kind string, s *geoSlot) error {
+	return m.downloadGeoForTask(ctx, kind, s, m.currentGeoTask(s))
+}
+
+func (m *manager) downloadGeoForTask(ctx context.Context, kind string, s *geoSlot, task uint64) error {
 	id, key := configValue("MAXMIND_ACCOUNT_ID"), configValue("MAXMIND_LICENSE_KEY")
 	if id == "" || key == "" {
 		return errors.New("missing credentials")
 	}
-	client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 3 || req.URL.Scheme != "https" || req.URL.Hostname() != "mm-prod-geoip-databases.a2649acb697e2c09b632799562c076f2.r2.cloudflarestorage.com" {
-			return errors.New("unexpected download location")
-		}
-		req.Header.Del("Authorization")
-		return nil
-	}}
+	var client *http.Client
+	if geoHTTPClient != nil {
+		client = geoHTTPClient
+	} else {
+		client = &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) > 3 || req.URL.Scheme != "https" || req.URL.Hostname() != "mm-prod-geoip-databases.a2649acb697e2c09b632799562c076f2.r2.cloudflarestorage.com" {
+				return errors.New("unexpected download location")
+			}
+			req.Header.Del("Authorization")
+			return nil
+		}}
+	}
 	endpoint := "https://download.maxmind.com/geoip/databases/GeoLite2-" + kind + "/download?suffix=tar.gz"
 	for _, method := range []string{"HEAD", "GET"} {
 		req, err := http.NewRequestWithContext(ctx, method, endpoint, nil)
@@ -324,9 +469,11 @@ func (m *manager) downloadGeo(ctx context.Context, kind string, s *geoSlot) erro
 		}
 		defer resp.Body.Close()
 		m.geo.mu.Lock()
-		s.Total = resp.ContentLength
+		if geoTaskCurrent(s, task, "auto") {
+			s.Total = resp.ContentLength
+		}
 		m.geo.mu.Unlock()
-		z, err := gzip.NewReader(geoProgress{io.LimitReader(resp.Body, geoMax), &m.geo, s})
+		z, err := gzip.NewReader(geoProgress{Reader: io.LimitReader(resp.Body, geoMax), g: &m.geo, s: s, task: task})
 		if err != nil {
 			return err
 		}
@@ -338,50 +485,137 @@ func (m *manager) downloadGeo(ctx context.Context, kind string, s *geoSlot) erro
 				return err
 			}
 			if h.Typeflag == tar.TypeReg && filepath.Base(h.Name) == "GeoLite2-"+kind+".mmdb" {
-				return m.installGeo(ctx, kind, s, tr, "auto")
+				return m.installGeoForTask(ctx, kind, s, tr, "auto", task)
 			}
 		}
 	}
 	return nil
 }
 func (m *manager) installGeo(ctx context.Context, kind string, s *geoSlot, src io.Reader, mode string) error {
+	return m.installGeoForTask(ctx, kind, s, src, mode, m.currentGeoTask(s))
+}
+
+func (m *manager) installGeoForTask(ctx context.Context, kind string, s *geoSlot, src io.Reader, mode string, task uint64) error {
+	g := &m.geo
+	g.mu.Lock()
+	current := geoTaskCurrent(s, task, mode) && !g.closing
+	g.mu.Unlock()
+	if !current {
+		return errors.New("cancelled")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(m.geoDir(), 0700); err != nil {
+		return err
+	}
 	f, err := os.CreateTemp(m.geoDir(), ".mmdb-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	n, err := io.Copy(f, io.LimitReader(src, geoMax+1))
+	n, err := io.Copy(f, geoContextReader{ctx, io.LimitReader(src, geoMax+1)})
 	if errors.Join(err, f.Sync(), f.Close()) != nil || n > geoMax || n == 0 {
 		return errors.New("invalid database size")
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	db, err := mmdb.Open(f.Name())
 	if err != nil {
 		return err
 	}
-	name := db.Metadata.DatabaseType
-	build := db.Metadata.BuildTime()
-	valid := name == "GeoLite2-"+kind || mode == "local" && name == "GeoIP2-"+kind
-	if !valid || build.After(time.Now().Add(time.Hour)) || strings.HasPrefix(name, "GeoLite2-") && time.Since(build) > 29*24*time.Hour || db.Verify() != nil {
-		db.Close()
-		return errors.New("invalid database")
-	}
-	db.Close()
-	g := &m.geo
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if ctx.Err() != nil || s.Mode != mode || g.closing {
-		return errors.New("cancelled")
+	var oldBuild time.Time
+	if s.reader != nil && strings.HasPrefix(s.reader.Metadata.DatabaseType, "DBIP-") {
+		oldBuild = s.reader.Metadata.BuildTime()
 	}
-	if err = os.Rename(f.Name(), m.geoPath(kind)); err != nil {
+	g.mu.Unlock()
+	if err = geoValidateDatabase(db, kind, mode, oldBuild); err != nil {
+		db.Close()
 		return err
 	}
+	db.Close()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if ctx.Err() != nil || !geoTaskCurrent(s, task, mode) || g.closing {
+		return errors.New("cancelled")
+	}
+	// Close the mmap reader before replacing the file so Windows releases its handle.
 	g.closeReader(s)
+	if err = os.Rename(f.Name(), m.geoPath(kind)); err != nil {
+		m.openGeo(kind, s)
+		return err
+	}
 	m.openGeo(kind, s)
 	if s.reader == nil {
 		return errors.New("open failed")
 	}
 	s.Error = ""
 	return nil
+}
+
+type geoContextReader struct {
+	ctx context.Context
+	io.Reader
+}
+
+func (r geoContextReader) Read(buf []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.Reader.Read(buf)
+}
+
+func geoValidateDatabase(db *mmdb.Reader, kind, mode string, oldBuild time.Time) error {
+	name := db.Metadata.DatabaseType
+	if !geoAllowedDatabaseType(kind, mode, name) {
+		return errors.New("invalid database type")
+	}
+	build := db.Metadata.BuildTime()
+	if build.After(time.Now().Add(time.Hour)) {
+		return errors.New("invalid build time")
+	}
+	if strings.HasPrefix(name, "DBIP-") {
+		if build.Before(time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)) || !oldBuild.IsZero() && build.Before(oldBuild) {
+			return errors.New("invalid build time")
+		}
+	} else if strings.HasPrefix(name, "GeoLite2-") && time.Since(build) > 29*24*time.Hour {
+		return errors.New("expired database")
+	}
+	if db.Verify() != nil || !geoProbeSchema(db, kind) {
+		return errors.New("invalid database")
+	}
+	return nil
+}
+
+func geoProbeSchema(db *mmdb.Reader, kind string) bool {
+	count := 0
+	for result := range db.Networks() {
+		count++
+		if count > 256 {
+			break
+		}
+		switch kind {
+		case "Country":
+			var code string
+			if result.DecodePath(&code, "country", "iso_code") == nil && code != "" {
+				return true
+			}
+		case "City":
+			var name string
+			if result.DecodePath(&name, "city", "names", "en") == nil && name != "" ||
+				result.DecodePath(&name, "city", "names", "zh-CN") == nil && name != "" {
+				return true
+			}
+		case "ASN":
+			var number uint
+			if result.DecodePath(&number, "autonomous_system_number") == nil && number != 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *manager) uploadGeo(w http.ResponseWriter, r *http.Request) {
@@ -408,22 +642,26 @@ func (m *manager) uploadGeo(w http.ResponseWriter, r *http.Request) {
 	stop := context.AfterFunc(ctx, func() { r.Body.Close() })
 	defer cancel()
 	defer stop()
+	s.task++
+	task := s.task
 	s.Busy = true
 	s.cancel = cancel
 	s.Total = r.ContentLength
 	s.Bytes = 0
 	g.mu.Unlock()
-	err := m.installGeo(ctx, kind, s, geoProgress{r.Body, g, s}, "local")
+	err := m.installGeoForTask(ctx, kind, s, geoProgress{Reader: r.Body, g: g, s: s, task: task}, "local", task)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	s.Busy = false
-	s.cancel = nil
+	if s.task == task {
+		s.Busy = false
+		s.cancel = nil
+	}
 	if err != nil {
-		if s.Mode != "off" {
+		if s.task == task && s.Mode != "off" {
 			s.Error = "校验失败，请核对类型、版本、文件完整性和容量"
 		}
 		fail(w, 400, "无法安装该 MMDB")
 		return
 	}
-	jsonResponse(w, 200, s.geoStatus)
+	jsonResponse(w, 200, s.status())
 }
