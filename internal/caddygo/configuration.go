@@ -68,6 +68,14 @@ func (m *manager) exportConfiguration(w http.ResponseWriter, r *http.Request) {
 		DDNSJobs: append([]ddnsJob{}, m.jobs...), CertificateRequests: append([]certificateRequest{}, m.requests...),
 		AccessPolicies: append([]accessPolicy{}, m.accessPolicies...), DNSCredentials: map[string]dnsCredential{},
 	}
+	// Older panels must reject a protected backup rather than silently
+	// discarding rules they cannot enforce.
+	for _, s := range backup.Sites {
+		if s.Guard != (siteGuard{}) {
+			backup.Version = 2
+			break
+		}
+	}
 	backup.canonicalize()
 	rows, err := m.db.Query("SELECT provider,key_id,secret FROM dns_credentials")
 	if err == nil {
@@ -93,7 +101,7 @@ func (m *manager) exportConfiguration(w http.ResponseWriter, r *http.Request) {
 }
 
 func (b *configurationBackup) validate() error {
-	if b.Format != configurationFormat || b.Version != 1 || b.Administrator == nil || !b.Administrator.valid() || b.Listeners == nil || b.Sites == nil || b.DDNSJobs == nil || b.CertificateRequests == nil || b.AccessPolicies == nil || b.DNSCredentials == nil {
+	if b.Format != configurationFormat || (b.Version != 1 && b.Version != 2) || b.Administrator == nil || !b.Administrator.valid() || b.Listeners == nil || b.Sites == nil || b.DDNSJobs == nil || b.CertificateRequests == nil || b.AccessPolicies == nil || b.DNSCredentials == nil {
 		return errors.New("配置文件格式、版本或必需数据无效")
 	}
 	for i, policy := range b.AccessPolicies {

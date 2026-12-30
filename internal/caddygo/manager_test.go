@@ -329,7 +329,7 @@ func TestJSONMigration(t *testing.T) {
 		t.Fatal("legacy file was not archived")
 	}
 	var version int
-	if err = m.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 7 {
+	if err = m.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 8 {
 		t.Fatal("schema version missing")
 	}
 	for _, table := range []string{"administrator", "sites", "ddns_jobs"} {

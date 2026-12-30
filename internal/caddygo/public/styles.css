@@ -469,3 +469,7 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #3158c
 #geo-slots input[hidden] {display:none}
 #geo-slots .button {padding:5px 10px;font-size:13px}
 #traffic>.panel-header {flex-wrap:wrap}
+#rule-guard {padding:12px;border:1px solid var(--line);border-radius:10px}
+#rule-guard summary {cursor:pointer;font-weight:600}
+#rule-guard label,#rule-guard p {margin-top:10px}
+#ua-list {width:100%;padding:10px;font:inherit;border-radius:8px;border:1px solid var(--control-border);color:inherit;background:var(--surface)}

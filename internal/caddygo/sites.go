@@ -16,22 +16,24 @@ import (
 )
 
 type site struct {
-	ID             string `json:"id"`
-	Domain         string `json:"domain"`
-	Upstream       string `json:"upstream"`
-	Protocol       string `json:"upstreamProtocol"`
-	Enabled        bool   `json:"enabled"`
-	Note           string `json:"note"`
-	DNSProvider    string `json:"dnsProvider,omitempty"`
-	ListenPort     int    `json:"listenPort,omitempty"`
-	ListenScheme   string `json:"listenScheme,omitempty"`
-	Kind           string `json:"kind,omitempty"`
-	RedirectURL    string `json:"redirectUrl,omitempty"`
-	RedirectCode   int    `json:"redirectCode,omitempty"`
-	PreserveURI    bool   `json:"preserveUri,omitempty"`
-	AccessPolicyID string `json:"accessPolicyId,omitempty"`
+	Guard          siteGuard `json:"guard,omitzero"`
+	ID             string    `json:"id"`
+	Domain         string    `json:"domain"`
+	Upstream       string    `json:"upstream"`
+	Protocol       string    `json:"upstreamProtocol"`
+	Enabled        bool      `json:"enabled"`
+	Note           string    `json:"note"`
+	DNSProvider    string    `json:"dnsProvider,omitempty"`
+	ListenPort     int       `json:"listenPort,omitempty"`
+	ListenScheme   string    `json:"listenScheme,omitempty"`
+	Kind           string    `json:"kind,omitempty"`
+	RedirectURL    string    `json:"redirectUrl,omitempty"`
+	RedirectCode   int       `json:"redirectCode,omitempty"`
+	PreserveURI    bool      `json:"preserveUri,omitempty"`
+	AccessPolicyID string    `json:"accessPolicyId,omitempty"`
 }
 type siteInput struct {
+	Protection *guardInput `json:"protection,omitempty"`
 	site
 	Enabled *bool          `json:"enabled"`
 	DDNS    *siteDDNSInput `json:"ddns,omitempty"`
@@ -114,6 +116,9 @@ func (s site) port() int {
 }
 func (s site) key() string { return fmt.Sprintf("%s:%d", s.Domain, s.port()) }
 func validateSite(s site) error {
+	if err := s.Guard.validate(s); err != nil {
+		return err
+	}
 	if !domainValid(strings.TrimPrefix(s.Domain, "*.")) {
 		return errors.New("域名无效")
 	}
@@ -206,7 +211,7 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 			}
 		}
 		rules := accessForSite(s, groups, policies)
-		if len(rules) > 0 {
+		if len(rules) > 0 || s.Guard != (siteGuard{}) {
 			b.WriteString("    route {\n")
 			for index, rule := range rules {
 				if len(rule.Networks) == 0 {
@@ -220,6 +225,7 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 				}
 				fmt.Fprintf(&b, "        respond @%s 403\n", matcher)
 			}
+			s.Guard.writeUA(&b)
 			for _, rule := range rules {
 				if rule.Automation != nil {
 					b.WriteString(automaticBanDirective(rule.ID, *rule.Automation))
@@ -229,9 +235,13 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 		if s.kind() == "redirect" {
 			fmt.Fprintf(&b, "    redir %s %d\n", strconv.Quote(redirectDestination(s)), s.RedirectCode)
 		} else {
-			fmt.Fprintf(&b, "    reverse_proxy %s://%s\n", s.Protocol, s.Upstream)
+			if s.Guard.User != "" {
+				fmt.Fprintf(&b, "        basic_auth bcrypt {\n            %s %s\n        }\n        reverse_proxy %s://%s {\n            header_up -Authorization\n        }\n", s.Guard.User, s.Guard.Hash, s.Protocol, s.Upstream)
+			} else {
+				fmt.Fprintf(&b, "    reverse_proxy %s://%s\n", s.Protocol, s.Upstream)
+			}
 		}
-		if len(rules) > 0 {
+		if len(rules) > 0 || s.Guard != (siteGuard{}) {
 			b.WriteString("    }\n")
 		}
 		b.WriteString("}\n")
@@ -411,7 +421,7 @@ func (m *manager) listSites(w http.ResponseWriter, r *http.Request) {
 			c = certificate{State: "pending", Message: "等待证书检查"}
 		}
 		s.ListenPort, s.ListenScheme, s.Kind = s.port(), s.scheme(), s.kind()
-		result = append(result, row{s, c, s.Enabled && m.listenerEnabled(s.port()), certificateReuseForSite(s, active, m.requests)})
+		result = append(result, row{s.publicSite(), c, s.Enabled && m.listenerEnabled(s.port()), certificateReuseForSite(s, active, m.requests)})
 	}
 	jsonResponse(w, 200, result)
 }
@@ -450,6 +460,17 @@ func (m *manager) changeSite(w http.ResponseWriter, r *http.Request, op string) 
 		next = append(next[:idx], next[idx+1:]...)
 	} else {
 		var err error
+		in.Guard = siteGuard{}
+		if idx >= 0 {
+			in.Guard = next[idx].Guard
+		}
+		if in.Protection != nil {
+			in.Guard, err = in.Protection.build(in.Guard)
+			if err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+		}
 		s, err = in.normalized(id)
 		if err != nil {
 			fail(w, 400, err.Error())
@@ -481,16 +502,22 @@ func (m *manager) changeSite(w http.ResponseWriter, r *http.Request, op string) 
 		return
 	}
 	if op == "create" {
-		jsonResponse(w, 201, s)
+		jsonResponse(w, 201, s.publicSite())
 	} else if op == "delete" {
 		jsonResponse(w, 200, map[string]string{"message": "站点已删除"})
 	} else {
-		jsonResponse(w, 200, s)
+		jsonResponse(w, 200, s.publicSite())
 	}
 }
 func (m *manager) backup(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, s := range m.sites {
+		if s.Guard.Hash != "" {
+			fail(w, 400, "含认证规则，请验证管理员密码后导出完整配置")
+			return
+		}
+	}
 	w.Header().Set("Content-Disposition", `attachment; filename="caddygo-sites.json"`)
 	jsonResponse(w, 200, m.sites)
 }
@@ -505,8 +532,18 @@ func (m *manager) restore(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, s := range m.sites {
+		if s.Guard.Hash != "" {
+			fail(w, 400, "含认证规则，请使用完整配置恢复")
+			return
+		}
+	}
 	next := []site{}
 	for _, in := range inputs {
+		if in.Guard.Hash != "" || in.Protection != nil {
+			fail(w, 400, "认证规则请使用完整配置恢复")
+			return
+		}
 		id := token()
 		for _, old := range m.sites {
 			if old.Domain == strings.ToLower(strings.TrimSpace(in.Domain)) && old.port() == in.site.port() {
@@ -535,7 +572,13 @@ func (m *manager) apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wake(m.certWake)
-	jsonResponse(w, 200, map[string]any{"message": "配置已校验并应用", "skipped": m.skip, "config": m.config(activeSites(m.sites, m.listeners))})
+	preview := activeSites(m.sites, m.listeners)
+	for i := range preview {
+		if preview[i].Guard.Hash != "" {
+			preview[i].Guard.Hash = "[redacted]"
+		}
+	}
+	jsonResponse(w, 200, map[string]any{"message": "配置已校验并应用", "skipped": m.skip, "config": m.config(preview)})
 }
 func (m *manager) caddyStatus(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()

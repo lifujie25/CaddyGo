@@ -187,11 +187,16 @@ func openStore(data, legacy string) (*sql.DB, error) {
 		}); err != nil {
 			return nil, err
 		}
-	} else if version != 6 && version != 7 {
+	} else if version != 6 && version != 7 && version != 8 {
 		return nil, fmt.Errorf("不支持的数据库结构版本 %d", version)
 	}
 	if version < 7 {
 		if err = transaction(db, func(tx *sql.Tx) error { _, e := tx.Exec(trafficSchema); return e }); err != nil {
+			return nil, err
+		}
+	}
+	if version < 8 {
+		if err = transaction(db, func(tx *sql.Tx) error { _, e := tx.Exec(guardSchema + "PRAGMA user_version=8;"); return e }); err != nil {
 			return nil, err
 		}
 	}
@@ -225,7 +230,7 @@ func initializeStore(db *sql.DB, legacy string) error {
 		return err
 	}
 	return transaction(db, func(tx *sql.Tx) error {
-		if _, err := tx.Exec(schema + certSchema + listenerSchema + policySchema + accessAutomationSchema); err != nil {
+		if _, err := tx.Exec(guardSchema + schema + certSchema + listenerSchema + policySchema + accessAutomationSchema); err != nil {
 			return err
 		}
 		if a != nil {
@@ -285,7 +290,7 @@ func insertAccount(tx *sql.Tx, a account) error {
 	return err
 }
 func replaceSites(tx *sql.Tx, sites []site) error {
-	if _, err := tx.Exec("DELETE FROM sites"); err != nil {
+	if _, err := tx.Exec("DELETE FROM site_guards; DELETE FROM sites"); err != nil {
 		return err
 	}
 	stmt, err := tx.Prepare("INSERT INTO sites (id,position,domain,listen_port,listen_scheme,upstream,upstream_protocol,enabled,note,dns_provider,route_type,redirect_url,redirect_code,preserve_uri,access_policy_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -294,6 +299,11 @@ func replaceSites(tx *sql.Tx, sites []site) error {
 	}
 	defer stmt.Close()
 	for i, s := range sites {
+		if g := s.Guard; g != (siteGuard{}) {
+			if _, err = tx.Exec("INSERT INTO site_guards VALUES(?,?,?,?,?)", s.ID, g.User, g.Hash, g.Mode, g.List); err != nil {
+				return err
+			}
+		}
 		if _, err = stmt.Exec(s.ID, i, s.Domain, s.port(), s.scheme(), s.Upstream, s.Protocol, s.Enabled, s.Note, s.DNSProvider, s.kind(), s.RedirectURL, s.RedirectCode, s.PreserveURI, s.AccessPolicyID); err != nil {
 			return err
 		}
@@ -327,13 +337,13 @@ func (m *manager) loadStore() error {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	rows, err := m.db.Query("SELECT id,domain,listen_port,listen_scheme,upstream,upstream_protocol,enabled,note,dns_provider,route_type,redirect_url,redirect_code,preserve_uri,access_policy_id FROM sites ORDER BY position")
+	rows, err := m.db.Query("SELECT id,domain,listen_port,listen_scheme,upstream,upstream_protocol,enabled,note,dns_provider,route_type,redirect_url,redirect_code,preserve_uri,access_policy_id,coalesce(g.username,''),coalesce(g.password_hash,''),coalesce(g.ua_mode,''),coalesce(g.ua_list,'') FROM sites LEFT JOIN site_guards g ON g.site_id=sites.id ORDER BY position")
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var s site
-		if err = rows.Scan(&s.ID, &s.Domain, &s.ListenPort, &s.ListenScheme, &s.Upstream, &s.Protocol, &s.Enabled, &s.Note, &s.DNSProvider, &s.Kind, &s.RedirectURL, &s.RedirectCode, &s.PreserveURI, &s.AccessPolicyID); err != nil {
+		if err = rows.Scan(&s.ID, &s.Domain, &s.ListenPort, &s.ListenScheme, &s.Upstream, &s.Protocol, &s.Enabled, &s.Note, &s.DNSProvider, &s.Kind, &s.RedirectURL, &s.RedirectCode, &s.PreserveURI, &s.AccessPolicyID, &s.Guard.User, &s.Guard.Hash, &s.Guard.Mode, &s.Guard.List); err != nil {
 			rows.Close()
 			return err
 		}

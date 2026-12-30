@@ -439,6 +439,9 @@ function syncSiteDDNS(){
   hint.textContent=jobs.length?`与动态 DNS 页面共用 ${jobs.map(j=>providerLabels[j.provider]+' '+j.type).join('、')} 任务，分别控制两种记录的更新。`:'保存后为所选记录创建 DDNS 任务。';
 }
 $('site-ddns-ipv4').onchange=$('site-ddns-ipv6').onchange=syncSiteDDNS;
+$('basic-on').onchange=()=>$('basic-fields').classList.toggle('hidden',!$('basic-on').checked);
+$('ua-mode').onchange=()=>$('ua-keywords').classList.toggle('hidden',!$('ua-mode').value);
+$('editor').addEventListener('close',()=>{$('basic-password').value='';});
 async function openEditor(site=null,group=null){
   if(!site&&!group){message('请先选择监听端口',true);return;}
   if(!await providersReady())return;
@@ -447,6 +450,13 @@ async function openEditor(site=null,group=null){
   $('dialog-title').textContent=`${site?'编辑':'添加'}子规则（${state.editorListener.port}端口）`;
   $('domain').value=site?.domain||'';$('upstream').value=site?.upstream||'';
   $('upstreamProtocol').value=site?.upstreamProtocol||'http';
+  const guard=site?.guard||{};
+  $('rule-guard').open=!!(guard.user||guard.mode);
+  $('basic-on').disabled=state.editorListener.scheme!=='https';
+  $('basic-on').checked=!!guard.user;$('basic-on').onchange();
+  $('basic-user').value=guard.user||'';
+  $('basic-password').value='';$('basic-password').placeholder=guard.user?'留空保留原密码':'10–72 字节';
+  $('ua-mode').value=guard.mode||'';$('ua-mode').onchange();$('ua-list').value=guard.list||'';
   fillAccessSelect('site-access',site?.accessPolicyId);
   $('note').value=site?.note||'';fillProviderSelect('dnsProvider',site?.dnsProvider);
   $('enabled').checked=site?.enabled??true;$('editor-error').textContent='';
@@ -455,6 +465,8 @@ async function openEditor(site=null,group=null){
 async function save(event){
   event.preventDefault();$('save').disabled=true;$('editor-error').textContent='';
   const payload={listenScheme:state.editorListener.scheme,listenPort:state.editorListener.port,domain:$('domain').value,upstream:$('upstream').value,upstreamProtocol:$('upstreamProtocol').value,note:$('note').value,accessPolicyId:$('site-access').value,dnsProvider:$('dnsProvider').value,enabled:$('enabled').checked};
+  const basic=$('basic-on').checked,mode=$('ua-mode').value;
+  payload.protection={enabled:basic,user:basic?$('basic-user').value:'',password:basic?$('basic-password').value:'',mode,list:mode?$('ua-list').value:''};
   if(payload.enabled&&payload.listenScheme==='https'&&payload.dnsProvider&&!matchingCertificate(payload.domain,state.editing)&&!ensureProvider(payload.dnsProvider,'editor','proxy')){$('save').disabled=false;return;}
   const ipv4=$('site-ddns-ipv4').checked,ipv6=$('site-ddns-ipv6').checked,initial=state.siteDDNSInitial;
   if(!$('site-ddns-ipv4').disabled&&initial&&(ipv4!==initial.ipv4||ipv6!==initial.ipv6)){
@@ -693,7 +705,7 @@ async function protectedDownload(url,password,fallback){
   const href=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=href;link.download=filename;
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
 }
-$('backup').onclick=()=>openSensitive('导出完整配置','备份包含管理员密码哈希及 DNS 凭据，请验证当前密码。',password=>protectedDownload('/api/config/export',password,'caddygo-config.json'));
+$('backup').onclick=()=>openSensitive('导出完整配置','备份包含管理员与反代认证密码哈希及 DNS 凭据，请验证当前密码。',password=>protectedDownload('/api/config/export',password,'caddygo-config.json'));
 $('restore').onchange=async event=>{
   const file=event.target.files[0];if(!file)return;
   try{

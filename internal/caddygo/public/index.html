@@ -204,6 +204,18 @@
         <label>证书验证方式<select id="dnsProvider" data-dns-provider data-dns-01></select></label>
         <div class="hint provider-help hidden" id="dnsProvider-help"><span>配置服务商凭据后可使用 DNS-01。</span><button type="button" class="button secondary small" data-configure-dns="dnsProvider">去配置 DNS 服务商</button></div>
       </div>
+      <details id="rule-guard">
+        <summary>访问保护 · BasicAuth / User-Agent</summary>
+        <label class="switch-row"><input id="basic-on" type="checkbox"><span>启用 BasicAuth（仅 HTTPS）</span></label>
+        <div id="basic-fields" class="hidden">
+          <p class="muted">认证占用 Authorization 请求头，验证后会移除该头。上游使用 Basic、Bearer 或 API 令牌登录时请勿开启。</p>
+          <label>认证账号<input id="basic-user" maxlength="64" autocomplete="off"></label>
+          <label>认证密码<input type="password" id="basic-password" autocomplete="new-password"></label>
+        </div>
+        <label>UA 匹配<select id="ua-mode"><option value="">关闭</option><option value="allow">仅允许匹配项</option><option value="deny">拒绝匹配项</option></select></label>
+        <label class="hidden" id="ua-keywords">每行一个关键词，不区分大小写<textarea rows="3" id="ua-list" placeholder="ExampleBot"></textarea></label>
+        <p class="muted">UA 可伪造，仅过滤请求，不用于确认身份或自动封禁。</p>
+      </details>
       <label>黑白名单<select id="site-access"></select></label>
       <fieldset class="site-ddns-switches"><legend>动态 DNS</legend>
         <label class="switch-row"><input id="site-ddns-ipv4" type="checkbox" class="form-switch"><span>IPv4 (A)</span></label>
