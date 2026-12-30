@@ -39,6 +39,8 @@ function setMobileMenu(open, restoreFocus=false){
   else if(restoreFocus&&mobileNav.matches)$('mobile-menu-toggle').focus();
 }
 function setPage(page){
+  const showGeo=page==='settings/geoip';
+  if(showGeo)page='settings';
   setMobileMenu(false);
   if(!pageInfo[page])page='overview';
   if(page!=='providers')state.pendingProvider=null;
@@ -51,7 +53,14 @@ function setPage(page){
   });
   $('page-title').textContent=pageInfo[page][0];
   $('page-description').textContent=pageInfo[page][1];
-  window.scrollTo({top:0,behavior:'instant'});
+  if(showGeo){
+    const section=$('geo-settings-panel');
+    section.focus({preventScroll:true});
+    section.scrollIntoView({block:'start',behavior:'instant'});
+  }else{
+    window.scrollTo({top:0,behavior:'instant'});
+  }
+  if(page==='settings')geoRefresh();
 }
 function showAuth(mode,error=''){
   setMobileMenu(false);
@@ -1124,10 +1133,12 @@ $('traffic-form').onsubmit=async event=>{
 };
 
 const geoLabels={Country:'国家或地区 · 约 3 MB',ASN:'网络运营商 · 约 8.5 MB',City:'城市 · 约 50 MB'};
-let geoTimer;
+let geoRefreshID=0;
 async function geoRefresh(){
+  const refreshID=++geoRefreshID;
   try{
     const slots=await request('/api/geo');
+    if(refreshID!==geoRefreshID)return;
     for(const [kind,s] of Object.entries(slots)){
       const row=$('geo-'+kind);
       if(!row)continue;
@@ -1135,12 +1146,15 @@ async function geoRefresh(){
       if(s.Busy)details.push('处理中 '+trafficBytes(s.Bytes)+(s.Total>0?' / '+trafficBytes(s.Total):''));
       row.querySelector('p').textContent=details.filter(Boolean).join(' · ');
       row.querySelector('input').hidden=s.Mode!=='local'||s.Busy;
+      const download=row.querySelector('[data-mode="auto"]');
+      download.textContent=s.Mode==='auto'&&s.Size?'检查更新':'开启并下载';
       for(const button of row.querySelectorAll('button'))button.disabled=s.Busy&&button.dataset.mode!=='off';
     }
-  }catch(e){$('geo-error').textContent=e.message;}
+  }catch(e){if(refreshID===geoRefreshID)$('geo-error').textContent=e.message;}
 }
 async function geoAction(kind,mode,file){
-  $('geo-error').textContent='';
+  const error=$('geo-'+kind).querySelector('.geo-action-error');
+  error.textContent='';
   try{
     if(file){
       await request('/api/geo/'+kind,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
@@ -1148,25 +1162,25 @@ async function geoAction(kind,mode,file){
       if(mode==='clean'&&!confirm('关闭并删除 '+kind+' 数据库？历史统计仍按保留期清理。'))return;
       await request('/api/geo',{method:'PUT',body:JSON.stringify({kind,mode:mode==='clean'?'off':mode,clean:mode==='clean'})});
     }
-  }catch(e){$('geo-error').textContent=e.message;}
+  }catch(e){error.textContent=e.message;}
   await geoRefresh();
 }
-$('geo-settings').onclick=()=>{
-  $('geo-error').textContent='';
-  $('geo-slots').replaceChildren(...Object.entries(geoLabels).map(([kind,title])=>{
-    const row=document.createElement('section');
-    row.id='geo-'+kind;
-    row.innerHTML='<strong>'+title+'</strong><p class="muted"></p><div class="traffic-filters"></div>';
-    for(const [mode,label] of Object.entries({off:'关闭',local:'本地上传',auto:'官方更新',clean:'清理'})){
-      const button=document.createElement('button');button.className='button secondary';button.dataset.mode=mode;
-      button.textContent=label;button.onclick=()=>geoAction(kind,mode);row.querySelector('div').append(button);
-    }
-    const input=document.createElement('input');input.type='file';input.accept='.mmdb';input.hidden=true;
-    input.setAttribute('aria-label','上传 '+kind+' MMDB');
-    input.onchange=()=>{if(input.files[0])geoAction(kind,null,input.files[0]);input.value='';};
-    row.append(input);return row;
-  }));
-  $('geo-dialog').showModal();geoRefresh();geoTimer=setInterval(geoRefresh,1500);
-};
-$('geo-close').onclick=()=>$('geo-dialog').close();
-$('geo-dialog').onclose=()=>clearInterval(geoTimer);
+$('geo-slots').replaceChildren(...Object.entries(geoLabels).map(([kind,title])=>{
+  const row=document.createElement('section');
+  row.id='geo-'+kind;
+  row.innerHTML='<strong>'+title+'</strong><p class="muted"></p><div class="traffic-filters"></div>';
+  for(const [mode,label] of Object.entries({off:'关闭',local:'本地上传',auto:'开启并下载',clean:'清理'})){
+    const button=document.createElement('button');button.className='button secondary';button.dataset.mode=mode;
+    button.textContent=label;button.onclick=()=>geoAction(kind,mode);row.querySelector('div').append(button);
+  }
+  const input=document.createElement('input');input.type='file';input.accept='.mmdb';input.hidden=true;
+  input.setAttribute('aria-label','上传 '+kind+' MMDB');
+  input.onchange=()=>{if(input.files[0])geoAction(kind,null,input.files[0]);input.value='';};
+  const error=document.createElement('p');
+  error.className='geo-action-error auth-error';
+  error.setAttribute('role','alert');
+  row.append(input,error);return row;
+}));
+setInterval(()=>{
+  if(state.page==='settings'&&!document.hidden&&!$('app').classList.contains('hidden'))geoRefresh();
+},1500);

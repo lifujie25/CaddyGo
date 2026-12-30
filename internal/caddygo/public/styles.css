@@ -479,7 +479,11 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #3158c
 #traffic-sites input {width:16px;height:16px}
 @media(max-width:1100px){#traffic-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:700px){#traffic-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.traffic-charts{grid-template-columns:1fr;gap:8px}}
-#geo-slots section {display:grid;gap:8px;border-top:1px solid var(--line);padding:14px 0}
+#geo-settings-panel {scroll-margin-top:18px;}
+#geo-slots {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:12px;margin:14px 0;}
+#geo-slots section {display:grid;align-content:start;gap:8px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:12px;}
+#geo-slots section p {overflow-wrap:anywhere;}
+#geo-slots .geo-action-error:empty {display:none;}
 #geo-slots input[hidden] {display:none}
 #geo-slots .button {padding:5px 10px;font-size:13px}
 #traffic>.panel-header {flex-wrap:wrap}

@@ -72,7 +72,7 @@
           <button class="metric surface" data-jump="ddns"><div class="metric-icon cyan"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.7 3 14.3 0 18-3-3.7-3-14.3 0-18Z"/></svg></div><span>动态 DNS 任务</span><strong id="metric-ddns">0</strong><small id="metric-ddns-caption">0 条已启用</small></button>
         </div>
         <section class="surface panel" id="traffic">
-          <div class="panel-header"><div><h2>访问分析</h2><p id="traffic-state">默认关闭 · 仅在本地汇总</p></div><div class="traffic-filters"><button class="button secondary" id="geo-settings">GeoIP</button><button class="button secondary" id="traffic-settings">统计设置</button></div></div>
+          <div class="panel-header"><div><h2>访问分析</h2><p id="traffic-state">默认关闭 · 仅在本地汇总</p></div><div class="traffic-filters"><button class="button secondary" id="geo-settings" data-jump="settings/geoip">GeoIP 设置</button><button class="button secondary" id="traffic-settings">统计设置</button></div></div>
           <div id="traffic-data" class="hidden">
             <div class="traffic-filters">
               <select aria-label="统计时间" id="traffic-hours"><option value="24">最近 24 小时</option><option value="168">近 7 天</option><option value="720">近 30 天</option></select>
@@ -133,6 +133,13 @@
       <section id="page-settings" class="page hidden">
         <div class="panel surface settings-panel"><div class="panel-header"><div><h2>管理员账号</h2><p>当前登录账号 <strong id="admin-account-name">—</strong></p></div><button class="button secondary" id="account-edit">修改账号密码</button></div></div>
         <div class="panel surface settings-panel"><div class="panel-header"><div><h2>运行设置</h2><p>管理面板端口与 DDNS 取址</p></div><button class="button secondary" id="runtime-edit">修改设置</button></div></div>
+        <section class="panel surface settings-panel" id="geo-settings-panel" tabindex="-1" aria-labelledby="geo-settings-title">
+          <div class="panel-header"><div><h2 id="geo-settings-title">GeoIP 数据库</h2><p>仅分析开启访问统计后的新流量。城市结果仅供参考。</p></div></div>
+          <p class="muted">从 MaxMind 下载前，请先在服务端配置账号 ID 和许可密钥。也可上传合法的 MMDB（最大 192 MiB）。请遵守 <a href="https://www.maxmind.com/en/geolite2/eula" target="_blank" rel="noopener">GeoLite2 许可</a>，旧版 GeoLite2 会自动清理。</p>
+          <div id="geo-slots"></div>
+          <p class="muted">This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com/" target="_blank" rel="noopener">MaxMind</a>（仅在使用时）。</p>
+          <p id="geo-error" role="alert" class="auth-error"></p>
+        </section>
         <div class="panel surface settings-panel"><div class="panel-header"><div><h2>配置导入与导出</h2><p>备份所有管理配置，包括账号、代理、重定向、证书申请、DNS 凭据、DDNS 和黑白名单。</p></div></div><div class="settings-actions"><button class="button secondary" id="backup">导出配置 ↓</button><label class="button secondary file-button">导入配置 ↑<input id="restore" type="file" accept="application/json"></label></div><p class="muted backup-note">备份含敏感凭据，请妥善保存。证书文件及环境变量需另行备份。</p></div>
         <div class="panel surface settings-panel"><div class="panel-header"><div><h2>代理引擎</h2><p>核心、DNS 模块和管理面板在同一个进程内运行。</p></div><span class="tag neutral" id="settings-caddy-version">内置</span></div><p class="muted" id="settings-mode"></p></div>
         <button class="button secondary settings-logout" id="settings-logout">退出登录</button>
@@ -162,13 +169,6 @@
     </form>
   </dialog>
 
-  <dialog id="geo-dialog"><div class="dialog-card">
-    <div class="dialog-head"><div><h2>GeoIP 数据库</h2><p>仅分析开启访问统计后的新流量。城市结果仅供参考。</p></div><button class="icon-button" id="geo-close" aria-label="关闭">×</button></div>
-    <p class="muted">可上传合法的 MMDB（不超过 192 MiB），或在服务端配置 MaxMind 凭据后选择官方更新。启用前请确认符合 <a href="https://www.maxmind.com/en/geolite2/eula" target="_blank" rel="noopener">GeoLite2 许可</a>。旧版 GeoLite2 会自动清理。</p>
-    <div id="geo-slots"></div>
-    <p class="muted">This product includes GeoLite2 data created by MaxMind, available from <a href="https://www.maxmind.com/" target="_blank" rel="noopener">MaxMind</a>（仅在使用时）。</p>
-    <p id="geo-error" role="alert" class="auth-error"></p>
-  </div></dialog>
   <dialog id="traffic-dialog"><form id="traffic-form" class="dialog-card">
     <div class="dialog-head"><div><h2>访问统计</h2><p>仅记录方法、路径、来源域名、匿名访客标识和请求指标。路径中请勿包含密钥。</p></div></div>
     <label>采集范围<select id="traffic-mode"><option value="off">关闭</option><option value="all">全部站点（含新增）</option><option value="some">指定站点</option></select></label>
