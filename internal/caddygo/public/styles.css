@@ -235,7 +235,6 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #3158c
 .redirect-rule {display:grid;grid-template-columns:minmax(130px,1fr) 22px minmax(160px,1.5fr) auto auto auto;align-items:center;gap:15px;padding:17px 20px;}
 .redirect-source,.redirect-target {display:grid;gap:5px;min-width:0;overflow-wrap:anywhere;}
 .redirect-source small,.redirect-target small {color:var(--muted);font-size:11px;}
-.redirect-source strong {color:var(--muted);font-size:11px;font-weight:600;}
 .redirect-source b {color:#375fd3;font-size:14px;}
 .redirect-target strong {font-size:13px;color:#334568;font-weight:650;}
 .redirect-status {display:flex;gap:6px;flex-wrap:wrap;}

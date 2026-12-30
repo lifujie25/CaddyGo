@@ -548,6 +548,43 @@ func TestEmbeddedConfig(t *testing.T) {
 	}
 }
 
+func TestExplicitHTTPSListenerPort(t *testing.T) {
+	m := testManager(t)
+	m.skip = false
+	m.requests = []certificateRequest{{Domain: "*.example.net", Provider: "tencentcloud", Enabled: true}}
+	s := site{ID: "proxy", Domain: "x1.example.net", ListenPort: 8888, ListenScheme: "https", Upstream: "127.0.0.1:7080", Protocol: "http", Enabled: true}
+	calls := 0
+	m.loadEngine = func(payload []byte, force bool) error {
+		calls++
+		for _, required := range []string{`"disable_redirects":true`, `"http_redirect"`, `":8888"`, `"skip_certificates":["x1.example.net"]`, `"automate":["*.example.net"]`} {
+			if !strings.Contains(string(payload), required) {
+				t.Fatalf("missing %s in first engine configuration", required)
+			}
+		}
+		return nil
+	}
+	if err := m.commitSites([]site{s}); err != nil || calls != 1 || len(m.sites) != 1 {
+		t.Fatalf("explicit HTTPS listener: %v, calls=%d", err, calls)
+	}
+
+	explicit := site{ID: "http", Domain: "other.example.net", ListenPort: 80, ListenScheme: "http", Upstream: "127.0.0.1:7080", Protocol: "http", Enabled: true}
+	for _, tc := range []struct{ bind, message string }{
+		{"listen tcp :80: bind: address already in use", "TCP 端口 80 已被占用"},
+		{"listen tcp 127.0.0.1:8888: bind: permission denied", "无权监听 TCP 端口 8888"},
+		{"listen udp [::]:8888: bind: address already in use", "UDP 端口 8888 已被占用"},
+	} {
+		calls = 0
+		m.loadEngine = func([]byte, bool) error {
+			calls++
+			return errors.New(tc.bind)
+		}
+		err := m.commitSites([]site{s, explicit})
+		if err == nil || !strings.Contains(err.Error(), tc.message) || calls != 1 || len(m.sites) != 1 {
+			t.Fatalf("unexpected result for %s: %v, calls=%d", tc.bind, err, calls)
+		}
+	}
+}
+
 func TestIndependentCertificateAndAutoZone(t *testing.T) {
 	m := testManager(t)
 	t.Setenv("CF_API_TOKEN", "")

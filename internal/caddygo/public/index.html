@@ -148,7 +148,7 @@
 
   <dialog id="editor">
     <form id="site-form" class="dialog-card">
-      <div class="dialog-head"><div><h2 id="dialog-title">添加子规则</h2><p>配置域名和目标服务</p></div><button class="icon-button cancel-edit" type="button" aria-label="关闭">×</button></div>
+      <div class="dialog-head"><div><h2 id="dialog-title">添加子规则</h2><p id="site-address-preview">配置域名和目标服务</p></div><button class="icon-button cancel-edit" type="button" aria-label="关闭">×</button></div>
       <label>规则备注<input id="note" maxlength="120" placeholder="例如：NAS、家庭助手" autocomplete="off"></label>
       <label>域名<input id="domain" required placeholder="ha.example.com" autocomplete="off"></label>
       <div class="form-grid upstream-grid"><label>上游协议<select id="upstreamProtocol"><option value="http">HTTP</option><option value="https">HTTPS</option></select></label><label>上游地址<input id="upstream" required placeholder="192.168.1.10:8123" autocomplete="off"></label></div>
@@ -175,7 +175,7 @@
 
   <dialog id="redirect-editor">
     <form id="redirect-form" class="dialog-card">
-      <div class="dialog-head"><div><h2 id="redirect-title">添加重定向</h2><p>从来源域名跳转至目标网址</p></div><button class="icon-button redirect-cancel" type="button" aria-label="关闭">×</button></div>
+      <div class="dialog-head"><div><h2 id="redirect-title">添加重定向</h2><p id="redirect-address-preview"></p></div><button class="icon-button redirect-cancel" type="button" aria-label="关闭">×</button></div>
       <label>监听端口<select id="redirect-listener"></select></label>
       <div class="form-grid"><label>监听协议<select id="redirect-scheme"><option value="https">HTTPS · 自动证书</option><option value="http">HTTP</option></select></label><label>端口<input id="redirect-port" type="number" required min="1" max="65535"></label></div>
       <label>来源域名<input id="redirect-domain" required placeholder="old.example.com" autocomplete="off"></label>

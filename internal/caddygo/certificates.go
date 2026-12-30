@@ -326,8 +326,8 @@ func (m *manager) reloadCertificates(requests []certificateRequest, force bool) 
 	if err != nil {
 		return err
 	}
-	if err = m.loadEngine(payload, force); err != nil {
-		return errors.New("代理引擎未能应用证书配置，请查看服务日志")
+	if err = m.applyEngine(payload, force); err != nil {
+		return err
 	}
 	m.engineRunning = true
 	return nil

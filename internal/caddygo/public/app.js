@@ -116,7 +116,7 @@ async function boot(){
 function scheme(site){return site.listenScheme||'https';}
 function port(site){return site.listenPort||(scheme(site)==='https'?443:80);}
 function routeURL(site){
-  const domain=site.domain.replace(/^\*\./,'');
+  const domain=site.domain;
   const standard=scheme(site)==='https'?443:80;
   return `${scheme(site)}://${domain}${port(site)!==standard?':'+port(site):''}`;
 }
@@ -216,8 +216,7 @@ function renderSites(){
     proxies.forEach(site=>{
       const row=document.createElement('article');row.className='route-row';
       const link=esc(routeURL(site));
-      const display=site.domain.startsWith('*.')?link.replace('://','://*.'):link;
-      const name=site.domain.startsWith('*.')?`<strong title="${display}">${display}</strong>`:`<a href="${link}" title="${link}" target="_blank" rel="noreferrer">${display}</a>`;
+      const name=site.domain.startsWith('*.')?`<strong title="${link}">${link}</strong>`:`<a href="${link}" title="${link}" target="_blank" rel="noreferrer">${link}</a>`;
       row.innerHTML=`<div class="route-note" title="${esc(site.note||'未备注')}">${esc(site.note||'—')}</div><div class="route-name">${name}</div><span class="route-arrow">→</span><div class="route-upstream" title="${esc(site.upstreamProtocol+'://'+site.upstream)}"><span class="protocol-label ${site.upstreamProtocol==='https'?'secure':''}">${esc(site.upstreamProtocol.toUpperCase())}</span><strong>${esc(site.upstream)}</strong></div><div class="route-state"><button type="button" class="switch ${site.enabled?'on':''}" role="switch" aria-checked="${site.enabled}" aria-label="${site.enabled?'停用':'启用'}规则"><span></span></button><span>${site.enabled?(site.effectiveEnabled===false?'端口停用':'启用'):'停用'}</span></div><div class="row-actions"></div>`;
       if(site.accessPolicyId){const note=row.querySelector('.route-note');note.title+=' · 黑白名单：'+accessPolicyName(site.accessPolicyId);note.classList.add('restricted');}
       row.querySelector('.switch').onclick=()=>updateSiteEnabled(site,!site.enabled);
@@ -283,7 +282,7 @@ function renderRedirects(){
   visible.forEach(site=>{
     const row=document.createElement('article');row.className='redirect-rule surface';
     const cert=certStatus(site);
-    row.innerHTML=`<div class="redirect-source"><small>来源</small><strong>${esc(scheme(site).toUpperCase())} · ${port(site)}</strong><b>${esc(site.domain)}</b></div><span class="route-arrow">→</span><div class="redirect-target"><small>跳转至</small><strong>${esc(site.redirectUrl)}</strong><small>${site.preserveUri?'保留路径及参数':'固定目标网址'}${site.note?' · '+esc(site.note):''}</small></div><div class="redirect-status">${tag(site.redirectCode,'neutral')}${tag(cert.label,cert.kind)}</div><div class="route-state"><button type="button" class="switch ${site.enabled?'on':''}" role="switch" aria-checked="${site.enabled}" aria-label="${site.enabled?'停用':'启用'}重定向"><span></span></button><span>${site.enabled?(site.effectiveEnabled===false?'端口停用':'启用'):'停用'}</span></div><div class="row-actions"></div>`;
+    row.innerHTML=`<div class="redirect-source"><small>来源</small><b>${esc(routeURL(site))}</b></div><span class="route-arrow">→</span><div class="redirect-target"><small>跳转至</small><strong>${esc(site.redirectUrl)}</strong><small>${site.preserveUri?'保留路径及参数':'固定目标网址'}${site.note?' · '+esc(site.note):''}</small></div><div class="redirect-status">${tag(site.redirectCode,'neutral')}${tag(cert.label,cert.kind)}</div><div class="route-state"><button type="button" class="switch ${site.enabled?'on':''}" role="switch" aria-checked="${site.enabled}" aria-label="${site.enabled?'停用':'启用'}重定向"><span></span></button><span>${site.enabled?(site.effectiveEnabled===false?'端口停用':'启用'):'停用'}</span></div><div class="row-actions"></div>`;
     row.querySelector('.switch').onclick=()=>updateSiteEnabled(site,!site.enabled);
     row.querySelector('.row-actions').append(iconButton('edit','编辑重定向',()=>openRedirect(site)),iconButton('delete','删除重定向',()=>removeSite(site),'delete'));
     list.append(row);
@@ -410,7 +409,12 @@ function matchingCertificate(domain,editing=null){
 }
 function reuseLabel(domain){return domain.startsWith('*.')?'复用泛域名证书 '+domain:'复用独立证书 '+domain;}
 function syncScheme(){
-  const https=state.editorListener?.scheme==='https';
+  const listener=state.editorListener;
+  const domain=$('domain').value.trim();
+  $('site-address-preview').textContent=domain&&listener
+    ?'访问地址 '+routeURL({domain,listenScheme:listener.scheme,listenPort:listener.port})
+    :'填写域名后显示访问地址';
+  const https=listener?.scheme==='https';
   const reuse=https&&matchingCertificate($('domain').value,state.editing);
   $('dns-row').classList.toggle('hidden',!https||!!reuse);$('https-hint').classList.toggle('hidden',!https);
   $('https-hint').textContent=reuse?reuseLabel(reuse.domain)+'。证书签发后自动使用及续期。':'开启 HTTPS 即自动申请、续期及 HTTP 重定向。泛域名证书请选择 DNS 验证方式。';
@@ -474,7 +478,11 @@ function syncRedirectListener(){
   const group=state.listeners.find(g=>String(g.port)===$('redirect-listener').value);
   if(group){$('redirect-port').value=group.port;$('redirect-scheme').value=group.scheme;}
   $('redirect-port').disabled=!!group;$('redirect-scheme').disabled=!!group;
-  const https=$('redirect-scheme').value==='https',reuse=https&&matchingCertificate($('redirect-domain').value,state.redirectEditing);
+  const listenScheme=$('redirect-scheme').value,listenPort=Number($('redirect-port').value),domain=$('redirect-domain').value.trim();
+  $('redirect-address-preview').textContent=domain&&Number.isInteger(listenPort)&&listenPort>=1&&listenPort<=65535
+    ?'来源地址 '+routeURL({domain,listenScheme,listenPort})
+    :'填写来源域名和监听端口后显示地址';
+  const https=listenScheme==='https',reuse=https&&matchingCertificate(domain,state.redirectEditing);
   $('redirect-dns-row').classList.toggle('hidden',!https||!!reuse);
   $('redirect-certificate-hint').classList.toggle('hidden',!reuse);
   $('redirect-certificate-hint').textContent=reuse?reuseLabel(reuse.domain)+'。证书签发后自动使用及续期。':'';
@@ -487,7 +495,7 @@ async function openRedirect(site=null){
   select.replaceChildren(...state.listeners.map(g=>new Option(`${g.scheme.toUpperCase()} · ${g.port}${g.name?' · '+g.name:''}`,String(g.port))),new Option('新建监听端口','new'));
   const group=site?state.listeners.find(g=>g.port===port(site)):state.listeners[0];
   select.value=group?String(group.port):'new';
-  $('redirect-scheme').value=site?scheme(site):'https';$('redirect-port').value=site?port(site):443;
+  $('redirect-scheme').value=site?scheme(site):'https';$('redirect-port').value=site?port(site):'';
   $('redirect-domain').value=site?.domain||'';$('redirect-url').value=site?.redirectUrl||'';
   $('redirect-code').value=String(site?.redirectCode||302);$('redirect-preserve').checked=site?.preserveUri??!site;
   fillProviderSelect('redirect-dns',site?.dnsProvider);$('redirect-note').value=site?.note||'';
@@ -495,13 +503,13 @@ async function openRedirect(site=null){
   $('redirect-enabled').checked=site?.enabled??true;$('redirect-error').textContent='';
   syncRedirectListener();$('redirect-editor').showModal();$('redirect-domain').focus();
 }
-$('redirect-listener').onchange=syncRedirectListener;
-$('redirect-domain').oninput=syncRedirectListener;
-$('redirect-scheme').onchange=()=>{
-  const p=Number($('redirect-port').value);
-  if(p===80||p===443)$('redirect-port').value=$('redirect-scheme').value==='https'?443:80;
+$('redirect-listener').onchange=()=>{
+  if($('redirect-listener').value==='new')$('redirect-port').value='';
   syncRedirectListener();
 };
+$('redirect-domain').oninput=syncRedirectListener;
+$('redirect-port').oninput=syncRedirectListener;
+$('redirect-scheme').onchange=syncRedirectListener;
 $('redirect-form').onsubmit=async event=>{
   event.preventDefault();$('redirect-save').disabled=true;$('redirect-error').textContent='';
   const payload={kind:'redirect',domain:$('redirect-domain').value,listenScheme:$('redirect-scheme').value,listenPort:Number($('redirect-port').value),redirectUrl:$('redirect-url').value,redirectCode:Number($('redirect-code').value),preserveUri:$('redirect-preserve').checked,dnsProvider:$('redirect-scheme').value==='https'?$('redirect-dns').value:'',note:$('redirect-note').value,accessPolicyId:$('redirect-access').value,enabled:$('redirect-enabled').checked};
@@ -519,7 +527,7 @@ function openGroup(group=null){
   state.groupEditing=group;
   $('group-title').textContent=group?'编辑监听端口':'添加监听端口';
   $('group-description').textContent=group?`此端口下的 ${group.sites.length} 条子规则将同步调整。`:'先选择监听端口和协议，保存后即可添加多个域名子规则。';
-  $('group-port').value=group?.port??(state.listeners.some(g=>g.port===443)?(state.listeners.some(g=>g.port===8899)?'':8899):443);
+  $('group-port').value=group?.port??'';
   $('group-scheme').value=group?.scheme||'https';$('group-name').value=group?.name||'';$('group-enabled').checked=group?.enabled??true;
   fillAccessSelect('group-access',group?.accessPolicyId);
   $('group-error').textContent='';$('group-save').textContent=group?'保存设置':'添加监听端口';$('group-editor').showModal();
@@ -567,7 +575,6 @@ $('add').onclick=$('empty-add').onclick=$('quick-add').onclick=()=>openGroup();
 $('quick-ddns').onclick=$('ddns-add').onclick=()=>openJob();
 $('site-search').oninput=renderSites;
 $('expand-all').onclick=()=>{const all=groups();if(state.collapsed.size){state.collapsed.clear();$('expand-all').textContent='收起全部';}else{all.forEach(g=>state.collapsed.add(g.port));$('expand-all').textContent='展开全部';}renderSites();};
-$('group-scheme').onchange=()=>{const p=Number($('group-port').value);if(p===80||p===443)$('group-port').value=$('group-scheme').value==='https'?443:80;};
 $('domain').oninput=()=>{syncScheme();syncSiteDDNS();};
 $('site-form').addEventListener('submit',save);
 document.querySelectorAll('.cancel-edit').forEach(button=>button.onclick=()=>$('editor').close());

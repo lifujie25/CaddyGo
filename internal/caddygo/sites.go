@@ -241,8 +241,9 @@ func (m *manager) config(sites []site) string { return m.configFor(sites, m.list
 func (m *manager) configFor(sites []site, groups []listener) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "{\n    admin off\n    persist_config off\n    skip_install_trust\n    storage file_system %s\n", strconv.Quote(m.certStorage))
+	b.WriteString("    auto_https disable_redirects\n")
 	if m.preview {
-		b.WriteString("    default_bind 127.0.0.1\n    auto_https disable_redirects\n")
+		b.WriteString("    default_bind 127.0.0.1\n")
 	}
 	ports := map[int]bool{}
 	for _, s := range sites {
@@ -309,8 +310,8 @@ func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persis
 		if err != nil {
 			return fmt.Errorf("代理配置校验失败: %w", err)
 		}
-		if err = m.loadEngine(adapted, force); err != nil {
-			return errors.New("代理配置应用失败，请检查端口占用、DNS 凭据及服务日志")
+		if err = m.applyEngine(adapted, force); err != nil {
+			return err
 		}
 		m.engineRunning = true
 	}
@@ -318,7 +319,7 @@ func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persis
 		if err := m.saveProxyConfig(next, groups, jobs); err != nil {
 			if !m.skip {
 				previous, adaptErr := m.enginePayload(m.sites, m.requests)
-				if adaptErr != nil || m.loadEngine(previous, false) != nil {
+				if adaptErr != nil || m.applyEngine(previous, false) != nil {
 					m.engineRunning = false
 					return errors.New("数据库保存失败，代理配置回滚失败")
 				}
