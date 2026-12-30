@@ -28,6 +28,7 @@ import (
 var assets embed.FS
 
 type manager struct {
+	traffic                                    trafficState
 	mu, ddnsMu                                 sync.Mutex
 	data, certStorage, panelPort, version      string
 	db                                         *sql.DB
@@ -145,6 +146,10 @@ func newManagerWithSettings(data, port string, settings runtimeSettings) (*manag
 		return nil, fmt.Errorf("数据库启动失败: %w", err)
 	}
 	m.db = db
+	if err = m.loadTraffic(); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = m.loadStore(); err != nil {
 		db.Close()
 		return nil, err
@@ -194,6 +199,8 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("PUT /api/sites/{id}", m.updateSite)
 	api.HandleFunc("DELETE /api/sites/{id}", m.deleteSite)
 	api.HandleFunc("POST /api/sites/{id}/certificate", m.retryCert)
+	api.HandleFunc("GET /api/traffic", m.getTraffic)
+	api.HandleFunc("PUT /api/traffic", m.setTraffic)
 	api.HandleFunc("GET /api/status", m.caddyStatus)
 	api.HandleFunc("GET /api/listeners", m.listListeners)
 	api.HandleFunc("POST /api/listeners/{port}/check", m.checkPort)
@@ -322,6 +329,9 @@ func Run(version string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	var workers sync.WaitGroup
+	if !m.skip {
+		workers.Go(func() { m.trafficLoop(ctx) })
+	}
 	workers.Go(func() { m.certLoop(ctx) })
 	workers.Go(func() { m.ddnsLoop(ctx) })
 	server := &http.Server{Addr: address, Handler: m.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}

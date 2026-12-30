@@ -187,8 +187,13 @@ func openStore(data, legacy string) (*sql.DB, error) {
 		}); err != nil {
 			return nil, err
 		}
-	} else if version != 6 {
+	} else if version != 6 && version != 7 {
 		return nil, fmt.Errorf("不支持的数据库结构版本 %d", version)
+	}
+	if version < 7 {
+		if err = transaction(db, func(tx *sql.Tx) error { _, e := tx.Exec(trafficSchema); return e }); err != nil {
+			return nil, err
+		}
 	}
 	ok = true
 	return db, nil

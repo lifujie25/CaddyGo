@@ -43,6 +43,7 @@ function setPage(page){
   if(!pageInfo[page])page='overview';
   if(page!=='providers')state.pendingProvider=null;
   state.page=page;
+  if(page==='overview')loadTraffic();
   document.querySelectorAll('.page').forEach(node=>node.classList.toggle('hidden',node.id!==`page-${page}`));
   document.querySelectorAll('[data-page]').forEach(node=>{
     const active=node.dataset.page===page;node.classList.toggle('active',active);
@@ -156,6 +157,7 @@ async function mutate(url,method,payload,success){
 }
 function updateSiteEnabled(site,enabled){return mutate(`/api/sites/${encodeURIComponent(site.id)}`,'PUT',{...site,enabled},enabled?'规则已启用':'规则已停用');}
 function renderOverview(){
+  if(state.page==="overview")loadTraffic();
   const ports=groups(),active=state.sites.filter(s=>s.effectiveEnabled??s.enabled),certs=active.filter(s=>scheme(s)==='https');
   const managed=state.certificates.filter(c=>c.enabled);
   const proxies=state.sites.filter(s=>!isRedirect(s));
@@ -1020,3 +1022,91 @@ function openBatch(group){
   apply.onclick=()=>run(true);
   dialog.showModal();
 }
+
+let trafficReport,trafficVersion=0;
+function trafficBytes(n){
+  const i=Math.min(4,Math.floor(Math.log2(Math.max(n,1))/10));
+  return (n/1024**i).toLocaleString('zh-CN',{maximumFractionDigits:2})+' '+['B','KiB','MiB','GiB','TiB'][i];
+}
+function trafficChoices(id,items){
+  const el=$(id),selected=el.value;
+  if(document.activeElement===el)return;
+  el.replaceChildren(el.options[0],...items.map(v=>new Option(v,v)));
+  if(items.includes(selected))el.value=selected;
+}
+async function loadTraffic(){
+  const version=++trafficVersion;
+  trafficChoices('traffic-domain',[...new Set(state.sites.map(s=>s.domain))].sort());
+  trafficChoices('traffic-port',state.listeners.map(l=>String(l.port)));
+  const params=new URLSearchParams(['hours','domain','port'].map(k=>[k,$('traffic-'+k).value]));
+  try{
+    const data=await request('/api/traffic?'+params);
+    if(version!==trafficVersion)return;
+    trafficReport=data;
+    $('traffic-data').classList.toggle('hidden',!data.options.enabled);
+    $('traffic-state').textContent=(data.options.enabled?(data.options.sites?.length?'指定站点':'全部站点')+' · 每 5 秒刷新':'已关闭 · 未采集访问数据')+(data.fault?' · 统计存储异常，请检查磁盘和权限':'')+(data.dropped?' · 本次运行已跳过 '+data.dropped+' 条':'');
+    if(!data.options.enabled)return;
+    const s=data.summary;
+    const ratio=n=>s.Requests?(100*n/s.Requests).toFixed(2)+'%':'—';
+    const cards=[['请求数',s.Requests.toLocaleString()],['出站流量',trafficBytes(s.Out)],['估算访客',s.Visitors.toLocaleString()],['P95 耗时',s.Requests?'≤ '+s.P95+' ms':'—'],['4xx 占比',ratio(s.ClientErrors)],['5xx 占比',ratio(s.ServerErrors)]];
+    $('traffic-cards').innerHTML=cards.map(([name,value])=>'<div><span>'+name+'</span><strong>'+value+'</strong></div>').join('');
+    renderTrafficPlots();
+  }catch(e){if(version===trafficVersion){$('traffic-data').classList.add('hidden');$('traffic-state').textContent=e.message;}}
+}
+function renderTrafficPlots(){
+  const report=trafficReport;
+  if(!report?.series)return;
+  const measure=$('traffic-measure').value;
+  const values=report.series.map(s=>s[measure]),peak=Math.max(...values,1);
+  const plot=$('traffic-plot'),point=$('traffic-point');
+  point.textContent=report.summary.Requests?'选择柱形查看具体数值':'此期间暂无记录';
+  plot.replaceChildren(...values.map((v,i)=>{
+    const date=new Date((report.start+report.step*i)*1000).toISOString();
+    const label=date.slice(5,10)+(report.step===3600?' '+date.slice(11,16):'')+' UTC · '+(measure==='Out'?trafficBytes(v):v.toLocaleString());
+    const bar=document.createElement('button');
+    bar.title=label;bar.setAttribute('aria-label',label);
+    const fill=document.createElement('i');fill.style.height=Math.max(1,v*100/peak)+'%';bar.append(fill);
+    bar.onfocus=bar.onmouseenter=bar.onclick=()=>point.textContent=label;
+    return bar;
+  }));
+  const entries=Object.entries(report[$('traffic-dimension').value]||{}).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  const list=$('traffic-list');
+  list.replaceChildren(...entries.map(([name,n])=>{
+    const row=document.createElement('div'),meter=document.createElement('progress');
+    meter.value=n;meter.max=entries[0][1];
+    row.innerHTML='<span>'+esc(name)+'</span><b>'+n.toLocaleString()+'</b>';
+    row.append(meter);return row;
+  }));
+  if(!entries.length)list.textContent='暂无记录';
+}
+for(const field of ['hours','domain','port'])$('traffic-'+field).onchange=loadTraffic;
+$('traffic-measure').onchange=$('traffic-dimension').onchange=renderTrafficPlots;
+$('traffic-mode').onchange=()=>$('traffic-sites').classList.toggle('hidden',$('traffic-mode').value!=='some');
+$('traffic-settings').onclick=async()=>{
+  await loadTraffic();
+  if(!trafficReport)return;
+  const o=trafficReport.options;
+  $('traffic-mode').value=!o.enabled?'off':o.sites?.length?'some':'all';
+  $('traffic-sites').replaceChildren(...state.sites.map(s=>{
+    const label=document.createElement('label'),input=document.createElement('input');
+    input.type='checkbox';input.value=s.id;input.checked=o.sites?.includes(s.id)||false;
+    label.append(input,document.createTextNode(s.domain+':'+port(s)));return label;
+  }));
+  $('traffic-mode').onchange();
+  $('traffic-days').value=o.days;$('traffic-mb').value=o.mb;
+  $('traffic-storage').textContent='日志占用 '+trafficBytes(trafficReport.size)+' · 关闭即停止采集，历史数据按保留期限清理。容量上限仅适用于日志。';
+  $('traffic-error').textContent='';$('traffic-dialog').showModal();
+};
+$('traffic-close').onclick=()=>$('traffic-dialog').close();
+$('traffic-form').onsubmit=async event=>{
+  event.preventDefault();
+  const mode=$('traffic-mode').value;
+  const sites=mode==='all'?[]:[...$('traffic-sites').querySelectorAll(':checked')].map(el=>el.value);
+  if(mode==='some'&&!sites.length){$('traffic-error').textContent='请选择至少一个站点';return;}
+  $('traffic-save').disabled=true;
+  try{
+    await request('/api/traffic',{method:'PUT',body:JSON.stringify({enabled:mode!=='off',sites,days:Number($('traffic-days').value),mb:Number($('traffic-mb').value)})});
+    $('traffic-dialog').close();await loadTraffic();message('统计设置已保存');
+  }catch(e){$('traffic-error').textContent=e.message;}
+  finally{$('traffic-save').disabled=false;}
+};

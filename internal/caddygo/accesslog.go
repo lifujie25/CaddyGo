@@ -115,7 +115,14 @@ func readAccessBatch(src io.Reader, start logCursor, port int, key [32]byte) ([]
 			skipped++
 			continue
 		}
-		if s, ok := parseAccessLine(bytes.TrimSpace(line), port, key); ok {
+		var s accessSample
+		var ok bool
+		if port == 0 {
+			ok = json.Unmarshal(line, &s) == nil && s.Port > 0 && s.Status >= 100 && s.Status <= 599 && s.Seconds >= 0
+		} else {
+			s, ok = parseAccessLine(bytes.TrimSpace(line), port, key)
+		}
+		if ok {
 			samples = append(samples, s)
 		} else {
 			skipped++
