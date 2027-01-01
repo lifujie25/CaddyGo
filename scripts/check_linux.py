@@ -2,6 +2,7 @@
 """Run real systemd/Caddy acceptance in disposable Docker containers."""
 
 import argparse
+from collections import deque
 import json
 from pathlib import Path
 import subprocess
@@ -10,6 +11,40 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def report_failure(log, start, result_path):
+    log.flush()
+    try:
+        details = result_path.read_text(errors='replace')
+    except OSError:
+        print('Scenario JSON unavailable.', flush=True)
+    else:
+        print(details, flush=True)
+
+    # Report only fixed markers: raw compiler output and tracebacks can contain secrets.
+    markers = (
+        b'fatal error', b'newosproc', b'errno=11', b'killed',
+        b'resource temporarily unavailable', b'cannot allocate memory',
+        b'compile:', b'syntax error', b'undefined:',
+        b'traceback (most recent call last)', b'calledprocesserror',
+        b'assertionerror', b'timeoutexpired',
+    )
+    seen = set()
+    tail = deque(maxlen=8)
+    try:
+        with Path(log.name).open('rb') as source:
+            source.seek(start)
+            for line in source:
+                text = line.lower()
+                matches = [marker.decode('ascii') for marker in markers if marker in text]
+                seen.update(matches)
+                tail.append(', '.join(matches) or ('[other output]' if line.strip() else '[blank]'))
+    except OSError:
+        print('Exercise log summary unavailable.', flush=True)
+        return
+    print('Exercise log markers: ' + (', '.join(sorted(seen)) or '(none matched)'), flush=True)
+    print('Last exercise log lines (classified):\n' + ('\n'.join(tail) or '(no output)'), flush=True)
 
 
 def main():
@@ -73,21 +108,50 @@ def main():
                 run(*extract)
                 run('docker', 'exec', container, 'tar', '-xf', '/qa/legacy.tar', '-C', '/legacy')
                 run('docker', 'cp', str(ROOT / 'tests/integration/exercise.py'), f'{container}:/qa/exercise.py')
-                result = run('docker', 'exec', container, 'python3', '/qa/exercise.py', '--scenario', scenario, check=False)
-                run('docker', 'cp', f'{container}:/qa/result.json', str(output / f'{scenario}.json'), check=False)
-                if result:
-                    raise RuntimeError(f'{scenario} acceptance failed; inspect {output / "run.log"}')
-                print((output / f'{scenario}.json').read_text(), flush=True)
+                exercise = ['docker', 'exec']
+                if args.package is None:
+                    exercise += ['--env', 'GOMAXPROCS=1', '--env', 'GOFLAGS=-p=1']
+                exercise += [container, 'python3', '/qa/exercise.py', '--scenario', scenario]
+                result_path = output / f'{scenario}.json'
+                log_start = log.tell()
+                try:
+                    result = run(*exercise, check=False)
+                    try:
+                        copy_status = run('docker', 'cp', f'{container}:/qa/result.json', str(result_path), check=False)
+                    except OSError:
+                        if not result:
+                            raise
+                        copy_status = None
+                    if result:
+                        raise RuntimeError(f'{scenario} acceptance failed; inspect {output / "run.log"}')
+                    if copy_status:
+                        raise RuntimeError(f'{scenario} result copy failed ({copy_status}); inspect {output / "run.log"}')
+                    print(result_path.read_text(), flush=True)
+                except (RuntimeError, OSError, UnicodeError):
+                    try:
+                        report_failure(log, log_start, result_path)
+                    except (OSError, UnicodeError):
+                        pass  # Diagnostics must not replace the acceptance failure.
+                    raise
                 run('docker', 'rm', '-f', container)
                 container = None
         finally:
+            def best_effort(*cmd):
+                try:
+                    run(*cmd, check=False)
+                except OSError:
+                    try:
+                        print('Warning: a best-effort Docker command could not run.', flush=True)
+                    except OSError:
+                        pass  # Warning output must not interrupt cleanup.
+
             if container:
-                run('docker', 'logs', container, check=False)
-                run('docker', 'exec', container, 'journalctl', '--no-pager', '-n', '100', '-u', 'caddy', '-u', 'caddy-manager', check=False)
-                run('docker', 'rm', '-f', container, check=False)
-            run('docker', 'image', 'rm', image, check=False)
+                best_effort('docker', 'logs', container)
+                best_effort('docker', 'exec', container, 'journalctl', '--no-pager', '-n', '100', '-u', 'caddy', '-u', 'caddy-manager')
+                best_effort('docker', 'rm', '-f', container)
+            best_effort('docker', 'image', 'rm', image)
             if created_builder:
-                run('docker', 'buildx', 'rm', '--force', builder, check=False)
+                best_effort('docker', 'buildx', 'rm', '--force', builder)
     print('Completed; temporary containers, image and dedicated build cache removed.', flush=True)
 
 
