@@ -285,7 +285,7 @@
 
   <dialog id="port-check-editor" aria-labelledby="port-check-title">
     <form id="port-check-form" class="dialog-card">
-      <div class="dialog-head"><div><h2 id="port-check-title">公网端口检测</h2><p>从外部网络验证 TCP 端口是否可连接</p></div><button class="icon-button port-check-cancel" type="button" aria-label="关闭">×</button></div>
+      <div class="dialog-head"><div><h2 id="port-check-title">端口监测</h2><p>从外部网络验证 TCP 端口是否可连接</p></div><button class="icon-button port-check-cancel" type="button" aria-label="关闭">×</button></div>
       <label>地址类型<select id="port-check-family"><option value="ipv4">IPv4</option><option value="ipv6">IPv6</option></select></label>
       <p class="hint">检测时使用现有公网 IP 查询源获取出口 IP，并将 IP 和端口发送至 Globalping 的外部探测节点。检测报告可能公开，TCP 可达仅代表端口连接成功。</p>
       <p class="hint hidden" id="port-check-local-note">当前代理仅监听本机回环地址。公网端口检测反映出口 IP 的连通情况，成功时也可能是其他设备在响应。</p>

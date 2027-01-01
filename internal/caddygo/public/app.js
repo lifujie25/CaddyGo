@@ -225,8 +225,8 @@ function renderSites(){
     toggle.onclick=()=>mutate(`/api/listeners/${group.port}`,'PUT',{enabled:!all.enabled},'监听端口状态已更新');
     actions.append(actionButton('端口设置',()=>openGroup(all)),actionButton('＋ 子规则',()=>openEditor(null,all)),actionButton('批量导入',()=>openBatch(all)),iconButton('delete','删除监听端口',()=>{if(confirm(`确定删除端口 ${all.port} 及其 ${all.sites.length} 条子规则？`))mutate(`/api/listeners/${all.port}`,'DELETE',undefined,'监听端口已删除');},'delete'));
     const identity=document.createElement('div');identity.className='listener-identity';
-    const check=actionButton('公网检测',()=>openPortCheck(all),'port-check-button');
-    check.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9c4 5 4 13 0 18-4-5-4-13 0-18Z"/></svg><span>公网检测</span>`;
+    const check=actionButton('端口监测',()=>openPortCheck(all),'port-check-button');
+    check.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9c4 5 4 13 0 18-4-5-4-13 0-18Z"/></svg><span>端口监测</span>`;
     const main=document.createElement('div');main.className='listener-main';main.append(collapse,toggle,title);
     identity.append(main,check);heading.append(identity,actions);box.append(heading);
     const contents=document.createElement('div');contents.className='listener-body'+(collapsed?' hidden':'');
@@ -262,7 +262,7 @@ function renderPortCheck(result){
 function openPortCheck(group){
   cancelPortCheck();
   state.portCheckGroup=group;
-  $('port-check-title').textContent=`公网端口检测 · ${group.port}`;
+  $('port-check-title').textContent=`端口监测 · ${group.port}`;
   $('port-check-family').value='ipv4';
   $('port-check-error').textContent='';
   const button=$('port-check-run');

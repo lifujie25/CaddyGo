@@ -845,11 +845,13 @@ label {color:#4b4b50;font-size:11px;}
   .search-box input {min-height:40px;font-size:16px;}
   .toolbar-actions {width:auto;margin:0;}
   .toolbar-actions .button {padding-inline:10px;}
-  .listener-head {flex-wrap:wrap;gap:8px;padding:10px;}
-  .listener-main {width:100%;}
+  .listener-head {display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(64px,1fr) minmax(0,1fr) 44px;gap:8px 6px;padding:10px;}
+  .listener-head .listener-identity,.listener-head .listener-actions {display:contents;}
+  .listener-main {grid-column:1/-1;width:100%;min-width:0;}
   .listener-meta {gap:5px;}
   .listener-counts {flex-basis:100%;white-space:normal;}
-  .listener-actions {width:100%;justify-content:flex-end;flex-wrap:wrap;gap:6px;}
+  .listener-head .port-check-button,.listener-head .listener-actions .button.small {display:flex;align-items:center;justify-content:center;min-width:0;min-height:44px;padding:6px 5px;font-size:12px;white-space:nowrap;overflow-wrap:normal;}
+  .listener-head .listener-actions .icon-button.delete {width:44px;min-height:44px;}
   .listener-body {overflow:visible;}
   .route-table {min-width:0;gap:0;}
   .route-heading {display:none;}
@@ -921,7 +923,12 @@ label {color:#4b4b50;font-size:11px;}
   .switch.on span {transform:translateX(16px);}
   .message {bottom:calc(14px + env(safe-area-inset-bottom));}
 }
+@media(max-width:449px){
+  .listener-head .port-check-button svg {display:none;}
+}
 @media(max-width:370px){
+  .listener-head {grid-template-columns:repeat(2,minmax(0,1fr)) minmax(56px,1fr) minmax(0,1fr) 44px;column-gap:3px;}
+  .listener-head .port-check-button,.listener-head .listener-actions .button.small {padding-inline:3px;font-size:11px;}
   .overview-status {display:grid;}
   .overview-status-state {justify-self:start;}
   .page-header .button {padding-inline:9px;font-size:11px;}
