@@ -326,11 +326,7 @@ func (m *manager) reloadCertificates(requests []certificateRequest, force bool) 
 	if err != nil {
 		return err
 	}
-	if err = m.applyEngine(payload, force); err != nil {
-		return err
-	}
-	m.engineRunning = true
-	return nil
+	return m.applyEngine(payload, force)
 }
 func (m *manager) commitCertificateRequests(next []certificateRequest) error {
 	if err := validateCertificateRequests(next); err != nil {
@@ -358,7 +354,8 @@ func (m *manager) commitCertificateRequests(next []certificateRequest) error {
 	}
 	if err := m.saveCertificateRequests(next); err != nil {
 		if e := m.reloadCertificates(m.requests, false); e != nil {
-			m.engineRunning = false
+			m.markEngineInconsistent()
+			return errors.New("证书配置保存失败，代理引擎回滚失败")
 		}
 		return errors.New("证书配置保存失败")
 	}
@@ -479,6 +476,43 @@ type storedCert struct {
 	leaf     *x509.Certificate
 	certPath string
 	keyPath  string
+	keyValid bool
+}
+
+func (c *storedCert) unusableReason(now time.Time) string {
+	switch {
+	case c.leaf == nil:
+		return "证书正在更新，请稍后重试"
+	case !now.Before(c.leaf.NotAfter):
+		return "证书已到期"
+	case now.Before(c.leaf.NotBefore):
+		return "证书尚未生效"
+	case !c.keyValid:
+		return "证书私钥缺失、无效或不匹配"
+	default:
+		return ""
+	}
+}
+
+func (c *storedCert) usable(now time.Time) bool {
+	return c != nil && c.unusableReason(now) == ""
+}
+
+func parseStoredCertificateLeaf(data []byte, domain string) *x509.Certificate {
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil
+	}
+	for _, san := range leaf.DNSNames {
+		if strings.EqualFold(san, domain) {
+			return leaf
+		}
+	}
+	return nil
 }
 
 func (m *manager) findCertificate(request certificateRequest) *storedCert {
@@ -493,6 +527,7 @@ func (m *manager) findCertificate(request certificateRequest) *storedCert {
 	if err != nil {
 		return nil
 	}
+	now := time.Now()
 	var best *storedCert
 	for _, issuer := range issuers {
 		if !issuer.IsDir() || issuer.Name() != issuerKey {
@@ -503,26 +538,18 @@ func (m *manager) findCertificate(request certificateRequest) *storedCert {
 		if err != nil {
 			continue
 		}
-		block, _ := pem.Decode(data)
-		if block == nil || block.Type != "CERTIFICATE" {
+		leaf := parseStoredCertificateLeaf(data, domain)
+		if leaf == nil {
 			continue
 		}
-		leaf, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			continue
+		candidate := &storedCert{leaf: leaf, certPath: base + ".crt", keyPath: base + ".key"}
+		if keyPEM, err := readCertificateFile(candidate.keyPath); err == nil {
+			_, err := tls.X509KeyPair(data, keyPEM)
+			candidate.keyValid = err == nil
 		}
-		match := false
-		for _, san := range leaf.DNSNames {
-			if strings.EqualFold(san, domain) {
-				match = true
-				break
-			}
-		}
-		if !match {
-			continue
-		}
-		if best == nil || leaf.NotAfter.After(best.leaf.NotAfter) {
-			best = &storedCert{leaf: leaf, certPath: base + ".crt", keyPath: base + ".key"}
+		usable, bestUsable := candidate.usable(now), best.usable(now)
+		if best == nil || (usable && !bestUsable) || (usable == bestUsable && leaf.NotAfter.After(best.leaf.NotAfter)) {
+			best = candidate
 		}
 	}
 	return best
@@ -538,16 +565,20 @@ func certificateDetail(c *storedCert, enabled, preview bool) certificate {
 		return certificate{State: "pending", Message: "正在后台申请，失败后自动重试"}
 	}
 	leaf := c.leaf
-	days := int(time.Until(leaf.NotAfter).Hours() / 24)
+	now := time.Now()
+	days := int(leaf.NotAfter.Sub(now).Hours() / 24)
 	state, message := "active", "自动续期已启用"
 	if preview {
 		message = "本地预览证书"
 	}
-	if !time.Now().Before(leaf.NotAfter) {
-		state, message = "error", "证书已到期"
-	}
+	reason := c.unusableReason(now)
 	if !enabled {
 		state, message = "disabled", "已停用自动管理"
+		if reason != "" {
+			message += "；证书不可用：" + reason
+		}
+	} else if reason != "" {
+		state, message = "error", reason
 	}
 	issuer := strings.Join(leaf.Issuer.Organization, " ")
 	if issuer != "" {
@@ -571,7 +602,7 @@ func (m *manager) listCertificateRequests(w http.ResponseWriter, r *http.Request
 		if m.skip && req.Enabled && cert == nil {
 			detail = certificate{State: "unknown", Message: "开发模式，未申请证书"}
 		}
-		rows = append(rows, row{req, detail, cert != nil})
+		rows = append(rows, row{req, detail, cert != nil && cert.usable(time.Now())})
 	}
 	jsonResponse(w, 200, rows)
 }
@@ -587,7 +618,7 @@ func (m *manager) retryCertificateRequest(w http.ResponseWriter, r *http.Request
 			fail(w, 400, "请先启用证书自动管理")
 			return
 		}
-		if cert := m.findCertificate(req); cert != nil && time.Now().Before(cert.leaf.NotAfter) {
+		if cert := m.findCertificate(req); cert.usable(time.Now()) {
 			jsonResponse(w, 200, map[string]string{"message": "证书仍然有效，Caddy 会按续期窗口自动续期"})
 			return
 		}
@@ -636,6 +667,11 @@ func (m *manager) downloadCertificateRequest(w http.ResponseWriter, r *http.Requ
 		}
 		if _, err = tls.X509KeyPair(certPEM, keyPEM); err != nil {
 			fail(w, 500, "证书正在更新，请稍后重试")
+			return
+		}
+		current := storedCert{leaf: parseStoredCertificateLeaf(certPEM, req.Domain), keyValid: true}
+		if reason := current.unusableReason(time.Now()); reason != "" {
+			fail(w, 409, reason)
 			return
 		}
 		var buffer bytes.Buffer

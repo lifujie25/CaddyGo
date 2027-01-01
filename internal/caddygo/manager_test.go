@@ -763,19 +763,21 @@ func TestExternalPortCheckResults(t *testing.T) {
 	result := portCheckResult{Family: "ipv4"}
 	err := probeTCP(ctx, server.Client(), server.URL, ip, 8899, time.Millisecond, &result)
 	summarizePortCheck(&result, err)
-	if err != nil || result.State != "reachable" || result.Total != 3 || result.Reachable != 1 || result.Failed != 2 {
+	if err != nil || result.State != "reachable" || result.Total != 3 || result.Reachable != 1 || result.Failed != 0 || polls != 1 {
 		t.Fatalf("unexpected probe result: %+v, %v", result, err)
 	}
 	for _, tc := range []struct {
 		result portCheckResult
+		err    error
 		want   string
 	}{
-		{portCheckResult{Total: 3, Failed: 3}, "unreachable"},
-		{portCheckResult{Total: 3, Failed: 2}, "unknown"},
-		{portCheckResult{Total: 3, Reachable: 1}, "reachable"},
-		{portCheckResult{}, "unavailable"},
+		{portCheckResult{Total: 3, Failed: 3, complete: true}, nil, "unreachable"},
+		{portCheckResult{Total: 3, Failed: 3}, context.DeadlineExceeded, "unknown"},
+		{portCheckResult{Total: 3, Failed: 2}, context.DeadlineExceeded, "unknown"},
+		{portCheckResult{Total: 3, Reachable: 1}, context.DeadlineExceeded, "reachable"},
+		{portCheckResult{}, context.DeadlineExceeded, "unavailable"},
 	} {
-		summarizePortCheck(&tc.result, context.DeadlineExceeded)
+		summarizePortCheck(&tc.result, tc.err)
 		if tc.result.State != tc.want {
 			t.Errorf("state %q, want %q", tc.result.State, tc.want)
 		}
@@ -784,7 +786,7 @@ func TestExternalPortCheckResults(t *testing.T) {
 
 func TestExternalPortCheckIPv6AndServiceFailure(t *testing.T) {
 	ip := netip.MustParseAddr("2001:db8::10")
-	for _, status := range []int{http.StatusAccepted, http.StatusBadRequest, http.StatusTooManyRequests} {
+	for _, status := range []int{http.StatusAccepted, http.StatusBadRequest, http.StatusTooManyRequests, http.StatusUnprocessableEntity} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodPost {

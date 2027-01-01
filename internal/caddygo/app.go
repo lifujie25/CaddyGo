@@ -34,6 +34,8 @@ type manager struct {
 	data, certStorage, panelPort, version      string
 	db                                         *sql.DB
 	skip, preview, secureCookie, engineRunning bool
+	engineRecoveryRequired, engineDigestValid  bool
+	engineDigest                               [32]byte
 	realCertificates, realDDNS                 bool
 	accessPolicies                             []accessPolicy
 	trustedProxies                             []string
@@ -217,6 +219,7 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("POST /api/config/export", m.exportConfiguration)
 	api.HandleFunc("POST /api/config/import", m.importConfiguration)
 	api.HandleFunc("POST /api/apply", m.apply)
+	api.HandleFunc("POST /api/engine/recover", m.recoverProxyEngine)
 	api.HandleFunc("GET /api/access-policies", m.listAccessPolicies)
 	api.HandleFunc("GET /api/access-policies/{id}/bans", m.listAutoBans)
 	api.HandleFunc("DELETE /api/access-policies/{id}/bans/{ip}", m.removeAutoBan)

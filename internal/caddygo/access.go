@@ -343,7 +343,9 @@ func (m *manager) changeAccessPolicy(w http.ResponseWriter, r *http.Request, op 
 	if err := saveAccessPolicies(m.db, policies); err != nil {
 		m.accessPolicies = old
 		if err := m.reloadCertificates(m.requests, false); err != nil {
-			m.engineRunning = false
+			m.markEngineInconsistent()
+			fail(w, 500, "访问控制保存失败，代理引擎回滚失败")
+			return
 		}
 		fail(w, 500, "访问控制保存失败")
 		return

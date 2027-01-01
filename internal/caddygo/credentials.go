@@ -153,7 +153,9 @@ func (m *manager) updateProvider(w http.ResponseWriter, r *http.Request) {
 		restore()
 		if !m.skip && !m.certificatePreview() {
 			if e := m.reloadCertificates(m.requests, true); e != nil {
-				m.engineRunning = false
+				m.markEngineInconsistent()
+				fail(w, 500, "DNS 凭据保存失败，代理引擎回滚失败")
+				return
 			}
 		}
 		fail(w, 500, "DNS 凭据保存失败")

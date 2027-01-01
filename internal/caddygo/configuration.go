@@ -265,8 +265,8 @@ func (m *manager) importConfiguration(w http.ResponseWriter, r *http.Request) {
 		m.accessPolicies, m.requests = oldPolicies, oldRequests
 		restoreCredentials()
 		if applied && !m.skip && m.reloadCertificates(oldRequests, true) != nil {
-			m.engineRunning = false
-			fail(w, 500, "配置导入失败，代理引擎回滚失败")
+			m.markEngineInconsistent()
+			fail(w, 500, "导入配置保存失败，代理引擎回滚失败")
 			return
 		}
 		fail(w, 400, "配置导入失败："+err.Error())

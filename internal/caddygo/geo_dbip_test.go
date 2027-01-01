@@ -212,7 +212,11 @@ func TestGeoDBIPDefaultOffAndNoCredentials(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	current, previous := geoDBIPDownloadMonths(now)
-	wantDB := testMMDB("DBIP-Country-Lite", now.AddDate(0, -1, -2), geoRecordFor("Country", "GB", "", 0))
+	previousMonth, err := time.Parse("2006-01", previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDB := testMMDB("DBIP-Country-Lite", previousMonth, geoRecordFor("Country", "GB", "", 0))
 	rt := setGeoTransport(t, func(req *http.Request) (*http.Response, error) {
 		if strings.HasSuffix(req.URL.Path, current+".mmdb.gz") {
 			return geoResponse(req, http.StatusNotFound, nil), nil

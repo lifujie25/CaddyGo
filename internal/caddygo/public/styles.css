@@ -272,7 +272,6 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #3158c
 .listener-title .port-badge {height:34px;width:59px;border-radius:9px;font-size:17px;}
 .listener-head .port-check-button {display:flex;align-items:center;gap:4px;white-space:nowrap;padding:5px 8px;min-height:29px;}
 .port-check-button svg {width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;}
-.port-check-button .tag {padding:3px 6px;font-size:10px;}
 .route-note {color:#586d9d;background:#edf2fb;border:1px solid #dce6fa;border-radius:7px;font-size:12px;font-weight:600;line-height:1.2;min-width:0;padding:7px 8px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;text-align:center;}
 .protocol-label {background:#fff3d7;color:#976817;border-radius:5px;font-weight:750;font-size:10px;padding:4px 5px;flex-shrink:0;}
 .protocol-label.secure {background:#d7f1ea;color:#227c69;}

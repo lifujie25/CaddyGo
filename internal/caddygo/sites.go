@@ -347,14 +347,13 @@ func (m *manager) applyProxyConfigAndJobs(next []site, groups []listener, persis
 		if err = m.applyEngine(adapted, force); err != nil {
 			return err
 		}
-		m.engineRunning = true
 	}
 	if persist {
 		if err := m.saveProxyConfig(next, groups, jobs); err != nil {
 			if !m.skip {
 				previous, adaptErr := m.enginePayload(m.sites, m.requests)
 				if adaptErr != nil || m.applyEngine(previous, false) != nil {
-					m.engineRunning = false
+					m.markEngineInconsistent()
 					return errors.New("数据库保存失败，代理配置回滚失败")
 				}
 			}
@@ -567,6 +566,10 @@ func (m *manager) restore(w http.ResponseWriter, r *http.Request) {
 func (m *manager) apply(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.engineRecoveryRequired {
+		fail(w, http.StatusConflict, engineRecoveryMessage)
+		return
+	}
 	if err := m.applySites(m.sites, false); err != nil {
 		fail(w, 400, err.Error())
 		return
@@ -580,6 +583,22 @@ func (m *manager) apply(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonResponse(w, 200, map[string]any{"message": "配置已校验并应用", "skipped": m.skip, "config": m.config(preview)})
 }
+func (m *manager) recoverProxyEngine(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.skip || !m.engineRecoveryRequired {
+		fail(w, http.StatusConflict, "当前无需恢复代理引擎")
+		return
+	}
+	if err := m.recoverEngine(); err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	m.engineRecoveryRequired = false
+	wake(m.certWake)
+	jsonResponse(w, 200, map[string]any{"message": "代理引擎已恢复"})
+}
+
 func (m *manager) caddyStatus(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -594,7 +613,10 @@ func (m *manager) caddyStatus(w http.ResponseWriter, r *http.Request) {
 	} else if !m.engineRunning {
 		message = "内置引擎异常"
 	}
-	jsonResponse(w, 200, map[string]any{"reachable": m.engineRunning, "embedded": true, "caddyVersion": embeddedCaddyVersion(), "mode": mode, "realCertificates": !m.certificatePreview() && !m.skip, "realDDNS": m.ddnsEnabled(), "message": message})
+	if m.engineRecoveryRequired {
+		message = engineRecoveryMessage
+	}
+	jsonResponse(w, 200, map[string]any{"reachable": m.engineRunning, "embedded": true, "caddyVersion": embeddedCaddyVersion(), "mode": mode, "realCertificates": !m.certificatePreview() && !m.skip, "realDDNS": m.ddnsEnabled(), "recoveryRequired": m.engineRecoveryRequired, "message": message})
 }
 
 type certificate struct {

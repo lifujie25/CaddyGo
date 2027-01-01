@@ -108,7 +108,8 @@ func (m *manager) setTraffic(w http.ResponseWriter, r *http.Request) {
 	if _, err := m.db.Exec("INSERT OR REPLACE INTO traffic_config VALUES(1,?,?)", string(data), m.traffic.key[:]); err != nil {
 		m.traffic.Options = old
 		if m.applyProxyConfig(m.sites, m.listeners, false) != nil {
-			fail(w, 500, "统计配置保存和引擎恢复失败")
+			m.markEngineInconsistent()
+			fail(w, 500, "统计配置保存失败，代理引擎回滚失败")
 			return
 		}
 		fail(w, 500, "统计配置保存失败")

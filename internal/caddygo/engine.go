@@ -1,6 +1,7 @@
 package caddygo
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"regexp"
@@ -37,9 +38,50 @@ func stopEmbedded()                                { _ = caddy.Stop() }
 // Caddy flattens the underlying net.OpError into a string when loading an app.
 var listenerBindError = regexp.MustCompile(`listen (tcp|udp)[46]? [^[:space:]]*:([0-9]+): bind: (address already in use|permission denied|operation not permitted)`)
 
+const engineRecoveryMessage = "内置引擎配置不一致，请在设置中恢复代理引擎"
+
+func (m *manager) markEngineInconsistent() {
+	m.engineRunning = false
+	m.engineDigestValid = false
+	m.engineRecoveryRequired = true
+	m.proxyGeneration++
+	clear(m.portChecks)
+}
+
+func (m *manager) recoverEngine() error {
+	if err := m.validateProxyPlan(m.sites, m.listeners); err != nil {
+		return err
+	}
+	payload, err := m.enginePayloadFor(m.sites, m.listeners, m.requests)
+	if err != nil {
+		return fmt.Errorf("代理配置校验失败: %w", err)
+	}
+	if err := m.applyEnginePayload(payload, true); err != nil {
+		return err
+	}
+	m.engineRecoveryRequired = false
+	m.proxyGeneration++
+	clear(m.portChecks)
+	return nil
+}
+
 func (m *manager) applyEngine(payload []byte, force bool) error {
+	if m.engineRecoveryRequired {
+		return errors.New(engineRecoveryMessage)
+	}
+	return m.applyEnginePayload(payload, force)
+}
+
+func (m *manager) applyEnginePayload(payload []byte, force bool) error {
+	digest := sha256.Sum256(payload)
+	if !force && m.engineRunning && m.engineDigestValid && digest == m.engineDigest {
+		return nil
+	}
 	err := m.loadEngine(payload, force)
 	if err == nil {
+		m.engineDigest = digest
+		m.engineDigestValid = true
+		m.engineRunning = true
 		return nil
 	}
 	match := listenerBindError.FindStringSubmatch(err.Error())

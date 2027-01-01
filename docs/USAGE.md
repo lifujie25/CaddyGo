@@ -29,6 +29,8 @@ caddy_installer="$(mktemp)" && curl -fL https://github.com/lifujie25/CaddyGo/rel
 
 面板默认监听 `127.0.0.1:7080`。首次访问时设置管理员账号和密码。需要从其他设备访问时，建议通过 HTTPS 域名、Tailscale 或 SSH 隧道进入面板。
 
+若由反向代理终止 HTTPS，请显式设置 `CADDYGO_SECURE_COOKIE=1`。代理与面板在同一主机且共享网络时，设置 `CADDYGO_HOST=127.0.0.1`；代理在另一台主机时，将面板绑定到受限的 LAN 接口，并通过防火墙仅允许代理访问面板端口。启用 Secure Cookie 后，不能通过普通 HTTP（如 `http://服务器IP:7080`）使用登录会话，请从 HTTPS 入口访问。面板不会根据代理来源地址或 `X-Forwarded-Proto` 自动启用 Secure Cookie。
+
 ## DNS 验证与 DDNS（Go 版）
 
 普通域名默认使用 Caddy 自动 HTTPS，需要满足 HTTP-01 或 TLS-ALPN-01 的域名解析和公网端口验证条件。DNS-01 通过修改 TXT 记录完成验证，支持泛域名，并可在内网或 CGNAT 场景申请公开可信证书。代理访问仍取决于实际网络连通性。
@@ -71,6 +73,8 @@ sudo systemctl restart caddygo
 ## Docker 容器
 
 Docker Hub 镜像由 GitHub Actions 构建，支持 Linux AMD64 / ARM64，并使用正式 Release 中已经验证的二进制。数据库和证书保存在容器内的 `/data`。镜像启动时自动为不可写的空数据目录设置权限，随后 CaddyGo 以 UID/GID 65532 运行。
+
+镜像默认设置 `XDG_DATA_HOME=/data`，Caddy 实例元数据保存在 `/data/caddy/instance.uuid`，证书存储仍为 `/data/certificates`。如显式覆盖 `XDG_DATA_HOME`，请确保所选目录可由 UID/GID 65532 写入；已有数据不会自动迁移。
 
 官方 Docker 部署使用 Linux Host 网络。管理面板和反代直接监听宿主机端口，IPv6 取址可以读取 NAS 的网卡。用仓库提供的 [compose.yaml](../compose.yaml) 启动：
 

@@ -28,6 +28,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 COPY --from=selected-binary --chmod=755 /out/caddygo /usr/local/bin/caddygo
 COPY --chmod=755 deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV CADDYGO_CONTAINER=1
+ENV XDG_DATA_HOME=/data
 VOLUME ["/data"]
 EXPOSE 7080 80 443 443/udp
 USER 0:0

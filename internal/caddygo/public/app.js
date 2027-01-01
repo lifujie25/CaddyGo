@@ -1,4 +1,4 @@
-const state = { sites: [], listeners: [], jobs: [], providers: [], certificates: [], accessPolicies: [], accessEditing: null, realCertificates: false, realDDNS: false, certEditing: null, providerEditing: null, pendingProvider: null, editing: null, editorListener: null, redirectEditing: null, jobEditing: null, groupEditing: null, siteDDNSDomain: null, siteDDNSInitial: null, banPolicy: null, portCheckGroup: null, portCheckRunning: false, page:'overview', collapsed: new Set(), setupTokenRequired:false, username:'', mode:'' };
+const state = { sites: [], listeners: [], jobs: [], providers: [], certificates: [], accessPolicies: [], accessEditing: null, realCertificates: false, realDDNS: false, certEditing: null, providerEditing: null, pendingProvider: null, editing: null, editorListener: null, redirectEditing: null, jobEditing: null, groupEditing: null, siteDDNSDomain: null, siteDDNSInitial: null, banPolicy: null, portCheckGroup: null, portCheckRunning: false, portCheckController: null, portCheckRequest: 0, page:'overview', collapsed: new Set(), setupTokenRequired:false, username:'', mode:'' };
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
 const providerLabels = {cloudflare:'Cloudflare',alidns:'阿里云',tencentcloud:'腾讯云 DNSPod',dnspod:'DNSPod.CN'};
@@ -227,12 +227,6 @@ function renderSites(){
     const identity=document.createElement('div');identity.className='listener-identity';
     const check=actionButton('公网检测',()=>openPortCheck(all),'port-check-button');
     check.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18m-9-9c4 5 4 13 0 18-4-5-4-13 0-18Z"/></svg><span>公网检测</span>`;
-    const checks=Object.values(all.portChecks||{}).sort((a,b)=>a.family.localeCompare(b.family));
-    if(checks.length&&all.listening){
-      const badges=checks.map(c=>portCheckLabel(c,true)).join('');
-      check.innerHTML=badges;
-      check.title='查看公网检测结果或重新检测';
-    }
     const main=document.createElement('div');main.className='listener-main';main.append(collapse,toggle,title);
     identity.append(main,check);heading.append(identity,actions);box.append(heading);
     const contents=document.createElement('div');contents.className='listener-body'+(collapsed?' hidden':'');
@@ -253,12 +247,10 @@ function renderSites(){
     contents.append(table);box.append(contents);container.append(box);
   });
 }
-function portCheckLabel(result,compact=false){
-  const checkedAt=new Date(result.checkedAt);
-  const expired=checkedAt.getFullYear()>1&&Date.now()-checkedAt.getTime()>15*60*1000;
-  const label=expired?'已过期':result.state==='reachable'?'已开放':result.state==='unreachable'?'未开放':result.state==='unavailable'?'检测不可用':'结果不完整';
-  const kind=expired?'off':result.state==='reachable'?'':result.state==='unreachable'?'error':'warning';
-  return tag((compact?(result.family==='ipv6'?'IPv6 ':'IPv4 '):'')+label,kind);
+function portCheckLabel(result){
+  const label=result.state==='reachable'?'已开放':result.state==='unreachable'?'未开放':result.state==='unavailable'?'检测不可用':'结果不完整';
+  const kind=result.state==='reachable'?'':result.state==='unreachable'?'error':'warning';
+  return tag(label,kind);
 }
 function renderPortCheck(result){
   const box=$('port-check-result');
@@ -268,38 +260,61 @@ function renderPortCheck(result){
   box.innerHTML=`<div class="probe-result-head">${portCheckLabel(result)}${when?`<small>${esc(when)}</small>`:''}</div><p>${esc(result.message)}</p>${result.address?`<code>${esc(result.address)}</code>`:''}${result.total?`<small>${result.reachable} 个已连接 · ${result.failed} 个未连通 · ${result.total-result.reachable-result.failed} 个未完成</small>`:''}`;
 }
 function openPortCheck(group){
-  if(state.portCheckRunning){message('已有公网检测正在进行，请稍候。');return;}
+  cancelPortCheck();
   state.portCheckGroup=group;
   $('port-check-title').textContent=`公网端口检测 · ${group.port}`;
   $('port-check-family').value='ipv4';
   $('port-check-error').textContent='';
   const button=$('port-check-run');
-  button.disabled=state.portCheckRunning;
-  button.textContent=state.portCheckRunning?'检测中…':'开始检测';
-  renderPortCheck(group.portChecks?.ipv4);
+  button.disabled=false;
+  button.textContent='开始检测';
+  $('port-check-family').disabled=false;
+  renderPortCheck(null);
   $('port-check-local-note').classList.toggle('hidden',state.mode!=='preview');
   $('port-check-editor').showModal();
 }
 $('port-check-family').onchange=()=>{
-  renderPortCheck(state.portCheckGroup?.portChecks?.[$('port-check-family').value]);
+  $('port-check-error').textContent='';
+  $('port-check-run').textContent='开始检测';
+  renderPortCheck(null);
 };
 $('port-check-form').onsubmit=async event=>{
   event.preventDefault();
-  if(state.portCheckRunning)return;
   const group=state.portCheckGroup,family=$('port-check-family').value;
+  if(state.portCheckRunning||!group)return;
+  const requestID=++state.portCheckRequest,controller=new AbortController();
+  const isCurrent=()=>requestID===state.portCheckRequest&&state.portCheckGroup===group&&family===$('port-check-family').value&&$('port-check-editor').open;
+  state.portCheckController=controller;
   state.portCheckRunning=true;
   $('port-check-run').disabled=true;$('port-check-family').disabled=true;
   $('port-check-run').textContent='检测中…';$('port-check-error').textContent='';
   $('port-check-result').innerHTML='<p class="muted">正在获取公网出口 IP 并等待外部节点连接…</p>';
   try{
-    const result=await request(`/api/listeners/${group.port}/check`,{method:'POST',body:JSON.stringify({family})});
-    group.portChecks={...group.portChecks,[family]:result};
-    if(state.portCheckGroup===group)renderPortCheck(result);
-    await refresh();
-  }catch(error){$('port-check-error').textContent=error.message;renderPortCheck(group.portChecks?.[family]);}
-  finally{state.portCheckRunning=false;$('port-check-run').disabled=false;$('port-check-family').disabled=false;$('port-check-run').textContent='重新检测';}
+    const result=await request(`/api/listeners/${group.port}/check`,{method:'POST',body:JSON.stringify({family}),signal:controller.signal});
+    if(!isCurrent())return;
+    renderPortCheck(result);
+  }catch(error){
+    if(!isCurrent()||error.name==='AbortError')return;
+    $('port-check-error').textContent=error.message;
+    renderPortCheck(null);
+  }finally{
+    if(!isCurrent())return;
+    state.portCheckRunning=false;state.portCheckController=null;
+    $('port-check-run').disabled=false;$('port-check-family').disabled=false;$('port-check-run').textContent='重新检测';
+  }
 };
-document.querySelectorAll('.port-check-cancel').forEach(button=>button.onclick=()=>$('port-check-editor').close());
+function cancelPortCheck(){
+  state.portCheckRequest++;
+  state.portCheckController?.abort();
+  state.portCheckController=null;
+  state.portCheckRunning=false;
+  $('port-check-run').disabled=false;
+  $('port-check-family').disabled=false;
+  $('port-check-run').textContent='开始检测';
+}
+document.querySelectorAll('.port-check-cancel').forEach(button=>button.onclick=()=>{cancelPortCheck();$('port-check-editor').close();});
+$('port-check-editor').addEventListener('cancel',cancelPortCheck);
+$('port-check-editor').addEventListener('close',()=>{if($('port-check-editor').open)return;cancelPortCheck();state.portCheckGroup=null;});
 function renderRedirects(){
   const rules=state.sites.filter(isRedirect),query=$('redirect-search').value.trim().toLowerCase();
   const visible=rules.filter(s=>[s.domain,s.redirectUrl,s.note,String(port(s)),String(s.redirectCode)].some(v=>String(v||'').toLowerCase().includes(query)));
@@ -424,11 +439,29 @@ async function refresh(){
     document.querySelector('.header-status').classList.toggle('error',!status.reachable&&status.mode==='production');
     document.querySelector('.overview-status-state').classList.toggle('error',!status.reachable&&status.mode==='production');
     $('settings-mode').textContent=status.message;
+    const recoveryButton=$('recover-proxy-engine');
+    if(recoveryButton){
+      recoveryButton.hidden=!status.recoveryRequired;
+      recoveryButton.onclick=recoverProxyEngine;
+    }
     $('settings-caddy-version').textContent=status.caddyVersion?`Caddy ${status.caddyVersion}`:'内置';
     $('engine-version').textContent=status.caddyVersion?`Caddy ${status.caddyVersion}`:'内置代理引擎';
     renderOverview();renderSites();renderRedirects();renderCertificates();renderManagedCertificates();renderJobs();renderProviders();renderAccessPolicies();
   }catch(error){if(error.status===401)return showAuth('login','登录已过期，请重新登录。');message(error.message,true);}
   finally{$('main-content').removeAttribute('aria-busy');}
+}
+async function recoverProxyEngine(event){
+  const button=event.currentTarget;
+  if(button.disabled||!window.confirm('确认使用当前已保存的配置恢复代理引擎？'))return;
+  button.disabled=true;
+  try{
+    const result=await request('/api/engine/recover',{method:'POST'});
+    await refresh();
+    message(result.message);
+  }catch(error){
+    await refresh();
+    message(error.message,true);
+  }finally{button.disabled=false;}
 }
 function navigate(page){setPage(page);if(location.hash!==`#${page}`)location.hash=page;if(page!=='settings/geoip')$('page-title').focus({preventScroll:true});}
 function matchingCertificate(domain,editing=null){
