@@ -1124,30 +1124,138 @@ async function loadTraffic(){
     $('traffic-state').textContent=(data.options.enabled?(data.options.sites?.length?'指定站点':'全部站点')+' · 每 5 秒刷新':'已关闭 · 未采集访问数据')+(data.fault?' · 统计存储异常，请检查磁盘和权限':'')+(data.dropped?' · 本次运行已跳过 '+data.dropped+' 条':'');
     if(!data.options.enabled)return;
     const s=data.summary;
-    const ratio=n=>s.Requests?(100*n/s.Requests).toFixed(2)+'%':'—';
-    const cards=[['请求数',s.Requests.toLocaleString()],['出站流量',trafficBytes(s.Out)],['估算访客',s.Visitors.toLocaleString()],['P95 耗时',s.Requests?'≤ '+s.P95+' ms':'—'],['4xx 占比',ratio(s.ClientErrors)],['5xx 占比',ratio(s.ServerErrors)]];
-    $('traffic-cards').innerHTML=cards.map(([name,value])=>'<div><span>'+name+'</span><strong>'+value+'</strong></div>').join('');
+    const security=data.security;
+    const cards=[
+      ['请求数',s.Requests.toLocaleString()],['出站流量',trafficBytes(s.Out)],
+      ['估算访客',s.Visitors.toLocaleString()],['P95 耗时',s.Requests?'≤ '+s.P95+' ms':'—'],
+      ['安全拦截',security?.known?security.blocked.toLocaleString():'未统计',security?.known && security.known<s.Requests?'部分统计':''],
+      ['当前封禁 IP',security?.activeBannedIPs?.toLocaleString()??'—','全局实时 · 自动封禁']
+    ];
+    $('traffic-cards').innerHTML=cards.map(([name,value,note])=>'<div><span>'+name+'</span><strong>'+value+'</strong>'+(note?'<small>'+note+'</small>':'')+'</div>').join('');
     renderTrafficPlots();
   }catch(e){if(version===trafficVersion){$('traffic-data').classList.add('hidden');$('traffic-state').textContent=e.message;}}
   finally{if(version===trafficVersion)$('traffic').removeAttribute('aria-busy');}
+}
+let trafficTrendTime;
+function renderTrafficTrend(report,measure){
+  const plot=$('traffic-plot'),point=$('traffic-point');
+  const values=Array.from(report.series,row=>{
+    const value=row?.[measure];
+    return Number.isFinite(value)&&value>=0?value:null;
+  });
+  const peak=values.reduce((max,value)=>Math.max(max,value??0),0);
+  const inset=4,top=8,bottom=132;
+  const spacing=(100-2*inset)/Math.max(1,values.length-1);
+  const samples=values.map((value,i)=>({
+    time:report.start+report.step*i,value,
+    x:values.length===1?50:inset+i*spacing,
+    y:value===null?null:bottom-(peak?value/peak:0)*(bottom-top)
+  }));
+  const runs=[];
+  let run;
+  for(const sample of samples){
+    if(sample.y===null){run=null;continue;}
+    if(!run){run=[];runs.push(run);}
+    run.push(sample);
+  }
+  const svg=(tag,attributes)=>{
+    const element=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [name,value] of Object.entries(attributes))element.setAttribute(name,value);
+    return element;
+  };
+  const chart=svg('svg',{'aria-hidden':'true'});
+  // Stretch the paths to fit the chart. Draw circles outside this viewBox to keep them round.
+  const graph=svg('svg',{viewBox:'0 0 100 140',preserveAspectRatio:'none'});
+  const defs=svg('defs',{});
+  const gradient=svg('linearGradient',{id:'traffic-trend-gradient',x1:'0%',x2:'0%',y1:'0%',y2:'100%'});
+  gradient.append(svg('stop',{offset:'0%','stop-opacity':0.14}),svg('stop',{offset:'100%','stop-opacity':0}));
+  defs.append(gradient);
+  graph.append(defs);
+  for(const y of [top,(top+bottom)/2,bottom]){
+    graph.append(svg('line',{class:'traffic-trend-grid',x1:inset,x2:100-inset,y1:y,y2:y,'vector-effect':'non-scaling-stroke'}));
+  }
+  const lines=runs.map(samples=>'M '+samples.map(({x,y})=>`${x} ${y}`).join(' L '));
+  const area=runs.map((samples,i)=>`${lines[i]} L ${samples.at(-1).x} ${bottom} L ${samples[0].x} ${bottom} Z`);
+  graph.append(svg('path',{d:area.join(' '),fill:'url(#traffic-trend-gradient)',stroke:'none'}),
+    svg('path',{class:'traffic-trend-line',d:lines.join(' '),'vector-effect':'non-scaling-stroke'}));
+  chart.append(graph);
+  for(const samples of runs){
+    if(samples.length===1){
+      const [{x,y}]=samples;
+      chart.append(svg('circle',{class:'traffic-trend-dot',cx:x+'%',cy:y,r:1.5}));
+    }
+  }
+  const gap=svg('line',{class:'traffic-trend-gap',y1:top,y2:bottom,visibility:'hidden'});
+  const marker=svg('circle',{class:'traffic-trend-marker',r:4,visibility:'hidden'});
+  chart.append(gap,marker);
+  plot.replaceChildren(chart);
+
+  function label({time,value}){
+    const date=new Date(time*1000).toISOString();
+    const timestamp=date.slice(5,10)+(report.step===3600?' '+date.slice(11,16):'');
+    const formatted=value===null?'—':measure==='Out'?trafficBytes(value):value.toLocaleString();
+    return timestamp+' UTC · '+formatted;
+  }
+  const last=samples.length-1;
+  let selected=samples.findIndex(sample=>sample.time===trafficTrendTime);
+  function select(index){
+    if(last<0)return;
+    selected=Math.max(0,Math.min(index,last));
+    const sample=samples[selected],x=sample.x+'%',caption=label(sample);
+    trafficTrendTime=sample.time;
+    plot.setAttribute('aria-valuenow',selected);
+    plot.setAttribute('aria-valuetext',caption);
+    if(point.textContent!==caption)point.textContent=caption;
+    if(sample.y===null){
+      gap.setAttribute('x1',x);
+      gap.setAttribute('x2',x);
+    }else{
+      marker.setAttribute('cx',x);
+      marker.setAttribute('cy',sample.y);
+    }
+    gap.setAttribute('visibility',sample.y===null?'visible':'hidden');
+    marker.setAttribute('visibility',sample.y===null?'hidden':'visible');
+  }
+  function selectPointer(event){
+    const {left,width}=plot.getBoundingClientRect();
+    if(width>0){
+      const x=100*(event.clientX-left)/width;
+      select(last===0?0:Math.round((x-inset)/spacing));
+    }
+  }
+  plot.tabIndex=last<0?-1:0;
+  plot.setAttribute('aria-valuemax',Math.max(0,last));
+  if(selected>=0||document.activeElement===plot&&last>=0){
+    select(selected>=0?selected:last);
+  }else{
+    trafficTrendTime=undefined;
+    const caption=last>=0&&report.summary.Requests?'悬停、点按或使用方向键查看数值':'此期间暂无记录';
+    point.textContent=caption;
+    plot.setAttribute('aria-valuenow',Math.max(0,last));
+    plot.setAttribute('aria-valuetext',last>=0?label(samples[last]):caption);
+  }
+  plot.onfocus=()=>select(selected>=0?selected:last);
+  plot.onpointermove=event=>{if(event.pointerType!=='touch')selectPointer(event);};
+  plot.onclick=selectPointer;
+  plot.onkeydown=event=>{
+    if(last<0)return;
+    const index=selected>=0?selected:last;
+    switch(event.key){
+      case 'ArrowLeft':select(index-1);break;
+      case 'ArrowRight':select(index+1);break;
+      case 'Home':select(0);break;
+      case 'End':select(last);break;
+      default:return;
+    }
+    event.preventDefault();
+  };
 }
 function renderTrafficPlots(){
   const report=trafficReport;
   if(!report?.series)return;
   const measure=$('traffic-measure').value;
-  const values=report.series.map(s=>s[measure]),peak=Math.max(...values,1);
-  const plot=$('traffic-plot'),point=$('traffic-point');
-  point.textContent=report.summary.Requests?'选择柱形查看具体数值':'此期间暂无记录';
-  plot.replaceChildren(...values.map((v,i)=>{
-    const date=new Date((report.start+report.step*i)*1000).toISOString();
-    const label=date.slice(5,10)+(report.step===3600?' '+date.slice(11,16):'')+' UTC · '+(measure==='Out'?trafficBytes(v):v.toLocaleString());
-    const bar=document.createElement('button');
-    bar.title=label;bar.setAttribute('aria-label',label);
-    const fill=document.createElement('i');fill.style.height=Math.max(1,v*100/peak)+'%';bar.append(fill);
-    bar.onfocus=bar.onmouseenter=bar.onclick=()=>point.textContent=label;
-    return bar;
-  }));
-  const entries=Object.entries(report[$('traffic-dimension').value]||{}).sort((a,b)=>b[1]-a[1]).slice(0,10);
+  renderTrafficTrend(report,measure);
+  const entries=Object.entries(report[$('traffic-dimension').value]||{}).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,10);
   const list=$('traffic-list');
   list.replaceChildren(...entries.map(([name,n])=>{
     const row=document.createElement('div'),meter=document.createElement('progress');
@@ -1189,6 +1297,154 @@ $('traffic-form').onsubmit=async event=>{
   }catch(e){$('traffic-error').textContent=e.message;}
   finally{$('traffic-save').disabled=false;}
 };
+
+let trafficLogVersion=0,trafficLogController=null,trafficLogNext='',trafficLogFilters;
+const trafficLogLimit=50;
+function trafficLogQuery(cursor){
+  const params=new URLSearchParams(trafficLogFilters);
+  params.set('limit',String(trafficLogLimit));
+  const status=$('traffic-log-status');
+  if(status.value)params.set('status',String(status.valueAsNumber));
+  if(cursor)params.set('cursor',cursor);
+  return params;
+}
+function validTrafficLogItem(item){
+  if(!item||typeof item!=='object'||Object.keys(item).length!==7)return false;
+  const {timestamp,domain,port,status,method,path,durationMs}=item;
+  if(typeof domain!=='string'||typeof path!=='string')return false;
+  const host=domain.replace(/^\*\./,''),labels=host.split('.');
+  if(host.length>253||labels.length<2||labels.some(label=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)||/\s/.test(label)))return false;
+  if(labels.length===4&&labels.every(label=>/^(?:0|[1-9][0-9]{0,2})$/.test(label)&&Number(label)<256))return false;
+  const integer=(value,min,max)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
+  return integer(timestamp,1,253402300799)&&integer(port,1,65535)&&integer(status,100,599)&&
+    integer(durationMs,0,1e12)&&['GET','POST','HEAD','PUT','PATCH','DELETE','OPTIONS','CONNECT','TRACE','OTHER'].includes(method)&&
+    (path==='(other)'||(path.startsWith('/')&&path.length<=512&&!/[\r\n\x00?#]/.test(path)));
+}
+function validTrafficLogResponse(data,cursor){
+  if(!data||typeof data!=='object'||Array.isArray(data)||
+    Object.keys(data).some(key=>!['items','hasMore','partial','nextCursor','incomplete','reason','disabled'].includes(key)))return false;
+  if(typeof data.hasMore!=='boolean'||typeof data.partial!=='boolean'||
+    !Array.isArray(data.items)||data.items.length>trafficLogLimit||!data.items.every(validTrafficLogItem))return false;
+  if(['incomplete','disabled'].some(key=>key in data&&typeof data[key]!=='boolean'))return false;
+  if(data.incomplete&&!data.partial||'reason' in data&&(!data.partial||!['scan_budget','logs_changed'].includes(data.reason)))return false;
+  const next=data.nextCursor;
+  if(data.hasMore){
+    if(typeof next!=='string'||next.length!==64||!/^[0-9a-f]{64}$/.test(next)||next===cursor)return false;
+  }else if('nextCursor' in data&&next!=='')return false;
+  return !data.disabled||(!data.hasMore&&!data.partial&&data.items.length===0);
+}
+function trafficLogRow(item){
+  const row=document.createElement('article'),time=document.createElement('time'),domain=document.createElement('span'),status=document.createElement('b'),path=document.createElement('span'),duration=document.createElement('span');
+  row.className='traffic-log-row';row.setAttribute('role','listitem');
+  const date=new Date(item.timestamp*1000);
+  time.dateTime=date.toISOString();time.title=date.toISOString();time.textContent=date.toLocaleString();
+  const domainLabel=item.domain+(item.domain.startsWith('*.')?'（泛域名汇总）':'');
+  domain.className='traffic-log-domain';domain.textContent=domainLabel+' : '+item.port;
+  status.className='traffic-log-status status-'+Math.floor(item.status/100)+'xx';status.textContent=item.status;
+  path.className='traffic-log-path';path.textContent=item.method+' '+item.path;
+  duration.className='traffic-log-duration';duration.textContent=item.durationMs+' ms';
+  row.append(time,domain,status,path,duration);return row;
+}
+async function loadTrafficLogs(continuing=false){
+  const dialog=$('traffic-logs-dialog');
+  if(!dialog.open)return;
+  const cursor=continuing?trafficLogNext:'';
+  if(continuing&&!cursor)return;
+  const version=++trafficLogVersion;
+  trafficLogController?.abort();
+  const list=$('traffic-log-list'),state=$('traffic-log-state'),error=$('traffic-log-error');
+  const refresh=$('traffic-log-refresh'),more=$('traffic-log-more');
+  error.textContent='';
+  if(!continuing){
+    trafficLogNext='';
+    state.textContent='';
+  }
+  more.hidden=!trafficLogNext;
+  if(!$('traffic-log-status').reportValidity()){
+    list.textContent='';
+    list.setAttribute('aria-busy','false');
+    refresh.disabled=more.disabled=false;
+    return;
+  }
+  const controller=new AbortController();trafficLogController=controller;
+  list.setAttribute('aria-busy','true');
+  if(!continuing&&!list.firstElementChild)list.textContent='正在读取日志…';
+  refresh.disabled=more.disabled=true;
+  try{
+    const data=await request('/api/traffic/logs?'+trafficLogQuery(cursor),{signal:controller.signal});
+    if(version!==trafficLogVersion||!dialog.open)return;
+    if(!validTrafficLogResponse(data,cursor)){
+      trafficLogNext='';
+      state.textContent='';
+      if(list.firstElementChild)error.textContent='日志响应无效，当前显示上次结果。请刷新日志。';
+      else{list.textContent='';error.textContent='日志响应无效，请刷新日志。';}
+      return;
+    }
+    trafficLogNext=data.nextCursor||'';
+    if(data.disabled){
+      list.textContent='访问分析已关闭，未读取保留日志。';
+      state.textContent='';trafficLogNext='';
+    }else{
+      const rows=data.items.map(trafficLogRow);
+      list.replaceChildren(...rows);
+      list.scrollTop=0;
+      if(!rows.length)list.textContent=data.hasMore?'本页暂无匹配日志。':data.incomplete||continuing?'本页没有更多匹配日志。':'当前筛选条件下暂无日志。';
+      if(data.incomplete)state.textContent=data.hasMore?'当前快照有缺失，可继续查看剩余日志。':'当前快照有缺失，可刷新重新查询。';
+      else if(data.partial)state.textContent=data.hasMore?'已达本次扫描上限，可继续扫描。':'扫描未完成，可刷新重新查询。';
+      else state.textContent=data.hasMore?'还有匹配记录，可继续加载。':'已读完当前快照。';
+    }
+  }catch(e){
+    if(version!==trafficLogVersion||!dialog.open||e.name==='AbortError')return;
+    if(cursor&&e.status===400){
+      trafficLogNext='';
+      state.textContent='';
+      error.textContent='继续加载已失效，请刷新日志。';
+    }else{
+      error.textContent=e.message;
+      if(!continuing)list.textContent='';
+    }
+  }finally{
+    if(version===trafficLogVersion&&dialog.open){
+      trafficLogController=null;
+      list.setAttribute('aria-busy','false');
+      refresh.disabled=more.disabled=false;
+      more.hidden=!trafficLogNext;
+    }
+  }
+}
+$('traffic-logs').onclick=()=>{
+  const filters=['hours','domain','port'].map(k=>[k,$('traffic-'+k)]);
+  trafficLogFilters=filters.map(([k,select])=>[k,select.value]);
+  $('traffic-log-status').value='';$('traffic-log-error').textContent='';
+  $('traffic-log-filters').textContent=filters.map(([,select])=>select.selectedOptions[0]?.textContent||'').join(' · ');
+  $('traffic-logs-dialog').showModal();loadTrafficLogs();
+};
+$('traffic-log-refresh').onclick=()=>loadTrafficLogs();
+$('traffic-log-more').onclick=()=>loadTrafficLogs(true);
+$('traffic-log-status').onchange=()=>loadTrafficLogs();
+function clearTrafficLogs(){
+  if(!trafficLogFilters)return;
+  trafficLogFilters=null;
+  trafficLogVersion++;
+  trafficLogController?.abort();
+  trafficLogController=null;trafficLogNext='';
+  $('traffic-log-list').replaceChildren();
+  $('traffic-log-list').setAttribute('aria-busy','false');
+  $('traffic-log-state').textContent=$('traffic-log-error').textContent='';
+  $('traffic-log-more').hidden=true;
+}
+function closeTrafficLogs(){
+  $('traffic-logs-dialog').close();
+  clearTrafficLogs();
+}
+$('traffic-log-close').onclick=$('traffic-logs-close-icon').onclick=closeTrafficLogs;
+$('traffic-logs-dialog').addEventListener('cancel',event=>{
+  event.preventDefault();
+  closeTrafficLogs();
+});
+$('traffic-logs-dialog').addEventListener('close',()=>{
+  if(!$('traffic-logs-dialog').open)clearTrafficLogs();
+});
 
 const geoLabels={Country:'国家或地区 · DB-IP Lite',ASN:'网络运营商（AS 归属） · DB-IP Lite',City:'城市估算 · DB-IP Lite（约 120 MB）'};
 let geoRefreshID=0;

@@ -35,12 +35,14 @@ func TestTrafficSettingsAndIsolation(t *testing.T) {
 	}
 	set(`{"enabled":true,"days":0,"mb":4}`, 400)
 	set(`{"enabled":true,"sites":["missing"],"days":2,"mb":4}`, 400)
+	set(`{"enabled":true,"sites":["one"],"days":2,"mb":4}`, 400)
 	m.skip = false
 	m.preview = true
 	var engine string
 	m.loadEngine = func(data []byte, _ bool) error { engine = string(data); return nil }
 	set(`{"enabled":true,"sites":["one"],"days":2,"mb":4}`, 200)
-	if !strings.Contains(engine, "caddygo") || !strings.Contains(engine, "8881") || !strings.Contains(engine, "delete") {
+	if !strings.Contains(engine, "caddygo") || !strings.Contains(engine, "8881") || !strings.Contains(engine, "delete") ||
+		strings.Count(engine, `"handler":"log_append"`) != 1 {
 		t.Fatal("logger configuration")
 	}
 	config := m.config(m.sites)
@@ -51,8 +53,18 @@ func TestTrafficSettingsAndIsolation(t *testing.T) {
 	if err := m.loadTraffic(); err != nil || key != m.traffic.key || !m.traffic.Options.Enabled {
 		t.Fatal(err)
 	}
+	if _, err := m.db.Exec("CREATE TRIGGER fail_traffic_settings BEFORE INSERT ON traffic_config BEGIN SELECT RAISE(ABORT,'test rollback'); END"); err != nil {
+		t.Fatal(err)
+	}
+	set(`{"enabled":false,"days":2,"mb":4}`, 500)
+	if !m.traffic.Options.Enabled || strings.Count(engine, `"handler":"log_append"`) != 1 {
+		t.Fatal("security coverage lost after traffic settings rollback")
+	}
+	if _, err := m.db.Exec("DROP TRIGGER fail_traffic_settings"); err != nil {
+		t.Fatal(err)
+	}
 	set(`{"enabled":false,"days":2,"mb":4}`, 200)
-	if strings.Contains(m.config(m.sites), "output caddygo") {
+	if strings.Contains(m.config(m.sites), "output caddygo") || strings.Contains(engine, "log_append") {
 		t.Fatal("logger not disabled")
 	}
 }

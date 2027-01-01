@@ -24,7 +24,25 @@ type accessSample struct {
 	Seconds                      float64
 	Visitor                      [16]byte
 	HasVisitor                   bool
+	Security                     accessSecurity `json:",omitempty"`
 }
+
+type accessSecurity uint8
+
+const (
+	securityPassed accessSecurity = iota + 1
+	securityBlocked
+)
+
+// The generated Caddy route owns this variable and its top-level log field.
+const (
+	securityDecision = "caddygo_security"
+	securityPass     = "v1_pass"
+	securityDenyIP   = "v1_ip"
+	securityDenyUA   = "v1_ua"
+	securityDenyBan  = "v1_ban"
+	securityAuth     = "v1_auth_pending"
+)
 
 func parseAccessLine(line []byte, port int, key [32]byte, geo ...*geoState) (accessSample, bool) {
 	var record struct {
@@ -33,6 +51,7 @@ func parseAccessLine(line []byte, port int, key [32]byte, geo ...*geoState) (acc
 		Size     int64
 		Read     int64 `json:"bytes_read"`
 		Duration float64
+		Security json.RawMessage `json:"caddygo_security"`
 		Request  struct {
 			Host, URI, Method string
 			Client            string `json:"client_ip"`
@@ -59,6 +78,21 @@ func parseAccessLine(line []byte, port int, key [32]byte, geo ...*geoState) (acc
 	}
 	// The configured listener is authoritative, even when Host has a port.
 	s := accessSample{Second: int64(record.TS), Domain: host, Port: port, Status: record.Status, In: record.Read, Out: record.Size, Seconds: record.Duration, Path: path}
+	var decision string
+	// An absent or unrecognized marker leaves coverage unknown for this request.
+	if json.Unmarshal(record.Security, &decision) == nil {
+		switch decision {
+		case securityPass:
+			s.Security = securityPassed
+		case securityDenyIP, securityDenyUA, securityDenyBan:
+			s.Security = securityBlocked
+		case securityAuth:
+			// A successful basic_auth advances to the subsequent pass marker.
+			if s.Status == 401 {
+				s.Security = securityBlocked
+			}
+		}
+	}
 	switch req.Method {
 	case "GET", "POST", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE":
 		s.Method = req.Method

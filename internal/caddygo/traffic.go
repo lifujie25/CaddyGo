@@ -19,6 +19,7 @@ import (
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/logging"
 	_ "github.com/caddyserver/caddy/v2/modules/logging"
 )
 
@@ -46,6 +47,7 @@ type trafficState struct {
 	fault   atomic.Bool
 	size    atomic.Int64
 	wake    chan struct{}
+	logs    trafficLogState
 }
 
 func (m *manager) loadTraffic() error {
@@ -171,7 +173,9 @@ func (a trafficWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (m *manager) logDir() string { return filepath.Join(m.data, "access-logs") }
+const trafficLogDirName = "access-logs"
+
+func (m *manager) logDir() string { return filepath.Join(m.data, trafficLogDirName) }
 func (m *manager) trafficLoop(ctx context.Context) {
 	t := &m.traffic
 	sink := &logSink{q: make(chan queuedLog, 256), state: t}

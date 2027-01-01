@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,8 @@ type totals struct {
 }
 type trafficBucket struct {
 	totals
+	SecurityKnown               int64 `json:",omitempty"`
+	SecurityBlocked             int64 `json:",omitempty"`
 	Paths, Sources, Codes       counts
 	Countries, Cities, Networks counts
 	Delays                      [33]int64
@@ -65,6 +68,13 @@ func (b *trafficBucket) add(s accessSample) {
 		}
 	}
 	b.Requests++
+	switch s.Security {
+	case securityPassed:
+		b.SecurityKnown++
+	case securityBlocked:
+		b.SecurityKnown++
+		b.SecurityBlocked++
+	}
 	b.In += s.In
 	b.Out += s.Out
 	b.Seconds += s.Seconds
@@ -102,14 +112,13 @@ func (b *trafficBucket) merge(x *trafficBucket) {
 		addCount(&b.Networks, k, n, 128)
 	}
 	b.Requests += x.Requests
+	b.SecurityKnown += x.SecurityKnown
+	b.SecurityBlocked += x.SecurityBlocked
 	b.In += x.In
 	b.Out += x.Out
 	b.Seconds += x.Seconds
 	b.ClientErrors += x.ClientErrors
 	b.ServerErrors += x.ServerErrors
-	for k, n := range x.Paths {
-		addCount(&b.Paths, k, n, 256)
-	}
 	for k, n := range x.Sources {
 		addCount(&b.Sources, k, n, 128)
 	}
@@ -406,14 +415,9 @@ func (m *manager) getTraffic(w http.ResponseWriter, r *http.Request) {
 	if hours != 168 && hours != 720 {
 		hours = 24
 	}
-	step := int64(3600)
-	if hours > 24 {
-		step *= 24
-	}
-	end := time.Now().Unix() / step * step
-	start := end - int64(hours)*3600 + step
-	query := "SELECT hour,data FROM traffic_hours WHERE hour>=? AND hour<?"
-	args := []any{start, end + step}
+	start, end, step := trafficWindow(time.Now(), hours)
+	query := "SELECT hour,domain,data FROM traffic_hours WHERE hour>=? AND hour<?"
+	args := []any{start, end}
 	for _, field := range []string{"domain", "port"} {
 		if q.Get(field) != "" {
 			query += " AND " + field + "=?"
@@ -427,17 +431,30 @@ func (m *manager) getTraffic(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	var all trafficBucket
-	points := make([]trafficBucket, (end-start)/step+1)
+	points := make([]trafficBucket, (end-start)/step)
+	domains := counts{}
+	paths := counts{}
 	for rows.Next() {
 		var hour int64
+		var domain string
 		var data []byte
 		var b trafficBucket
-		if rows.Scan(&hour, &data) != nil || json.Unmarshal(data, &b) != nil {
+		if rows.Scan(&hour, &domain, &data) != nil || json.Unmarshal(data, &b) != nil {
 			fail(w, 500, "统计数据异常")
 			return
 		}
 		all.merge(&b)
 		points[(hour-start)/step].merge(&b)
+		if trafficDomainValid(domain) {
+			domains[trafficDomainLabel(domain)] += b.Requests
+			for path, count := range b.Paths {
+				method, name, ok := strings.Cut(path, " ")
+				if !trafficMethodValid(method) || !ok || !trafficPathValid(name) {
+					continue
+				}
+				addCount(&paths, trafficDomainLabel(domain)+" · "+path, count, 256)
+			}
+		}
 	}
 	if rows.Err() != nil {
 		fail(w, 500, "统计查询中断")
@@ -451,11 +468,56 @@ func (m *manager) getTraffic(w http.ResponseWriter, r *http.Request) {
 	result["step"] = step
 	result["series"] = series
 	result["summary"] = all.summary()
+	result["security"] = map[string]any{
+		"known": all.SecurityKnown, "blocked": all.SecurityBlocked, "activeBannedIPs": activeBanIPCount(),
+	}
 	result["countries"] = all.Countries
 	result["cities"] = all.Cities
 	result["networks"] = all.Networks
 	result["codes"] = all.Codes
-	result["paths"] = all.Paths
+	result["domains"] = topTrafficCounts(domains)
+	result["paths"] = topTrafficCounts(paths)
 	result["sources"] = all.Sources
 	jsonResponse(w, 200, result)
+}
+
+func trafficWindow(now time.Time, hours int) (start, end, step int64) {
+	step = 3600
+	if hours > 24 {
+		step *= 24
+	}
+	end = now.Unix()/step*step + step
+	return end - int64(hours)*3600, end, step
+}
+
+func trafficDomainValid(domain string) bool {
+	if strings.HasPrefix(domain, "*.") {
+		return domainValid(strings.TrimPrefix(domain, "*."))
+	}
+	return domainValid(domain)
+}
+
+func trafficDomainLabel(domain string) string {
+	if strings.HasPrefix(domain, "*.") {
+		return domain + "（泛域名汇总）"
+	}
+	return domain
+}
+
+func topTrafficCounts(values counts) counts {
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if values[names[i]] != values[names[j]] {
+			return values[names[i]] > values[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	result := counts{}
+	for _, name := range names[:min(10, len(names))] {
+		result[name] = values[name]
+	}
+	return result
 }

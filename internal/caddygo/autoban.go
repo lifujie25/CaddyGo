@@ -270,6 +270,35 @@ func activeBans(id string) []activeBan {
 	return bans
 }
 
+func activeBanIPCount() int {
+	// Snapshot the registry so reloads and unblocks can acquire its lock
+	// while the individual, bounded client tables are scanned.
+	banRuntimes.Lock()
+	runtimes := make([]*banRuntime, 0, len(banRuntimes.entries))
+	for _, entry := range banRuntimes.entries {
+		runtimes = append(runtimes, entry.runtime)
+	}
+	banRuntimes.Unlock()
+
+	now := time.Now()
+	addresses := make(map[netip.Addr]struct{})
+	var banned []netip.Addr
+	for _, runtime := range runtimes {
+		banned = banned[:0]
+		runtime.mu.Lock()
+		for ip, client := range runtime.clients {
+			if client.bannedUntil.After(now) {
+				banned = append(banned, ip)
+			}
+		}
+		runtime.mu.Unlock()
+		for _, ip := range banned {
+			addresses[ip] = struct{}{}
+		}
+	}
+	return len(addresses)
+}
+
 func unblockIP(id string, ip netip.Addr) {
 	banRuntimes.Lock()
 	defer banRuntimes.Unlock()
@@ -345,6 +374,7 @@ func (g *banGuard) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyh
 	}
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
+		markBanRejection(r)
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return nil
 	}
@@ -352,6 +382,7 @@ func (g *banGuard) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyh
 	matching := g.Rule.matches(r)
 	countBefore := matching && len(g.Rule.StatusCodes) == 0
 	if wait := g.runtime.observe(ip, countBefore, matching, time.Now()); wait > 0 {
+		markBanRejection(r)
 		seconds := int((wait + time.Second - 1) / time.Second)
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
 		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
@@ -381,6 +412,12 @@ func (g *banGuard) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyh
 		}
 	}
 	return err
+}
+
+func markBanRejection(r *http.Request) {
+	if caddyhttp.GetVar(r.Context(), securityDecision) == securityPass {
+		caddyhttp.SetVar(r.Context(), securityDecision, securityDenyBan)
+	}
 }
 
 func automaticBanDirective(id string, rule AutomaticBan) string {

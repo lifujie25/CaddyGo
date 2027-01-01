@@ -207,6 +207,7 @@ func (m *manager) handler() http.Handler {
 	api.HandleFunc("PUT /api/geo", m.geoSettings)
 	api.HandleFunc("POST /api/geo/{kind}", m.uploadGeo)
 	api.HandleFunc("GET /api/traffic", m.getTraffic)
+	api.HandleFunc("GET /api/traffic/logs", m.getTrafficLogs)
 	api.HandleFunc("PUT /api/traffic", m.setTraffic)
 	api.HandleFunc("GET /api/status", m.caddyStatus)
 	api.HandleFunc("GET /api/listeners", m.listListeners)

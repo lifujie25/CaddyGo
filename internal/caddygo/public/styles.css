@@ -487,10 +487,15 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #3158c
 #traffic-cards>div:last-child {border-color:var(--danger)}
 #traffic-cards strong {display:block;margin-top:7px;font-size:clamp(16px,1.45vw,23px);color:var(--ink);overflow-wrap:anywhere;font-variant-numeric:tabular-nums lining-nums;text-align:right}
 .traffic-charts {grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
-#traffic-plot {display:flex;gap:3px;align-items:end;height:160px;border-bottom:1px solid var(--border);background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 40px);margin-bottom:10px}
-#traffic-plot button {flex:1;display:flex;align-items:end;height:100%;padding:0;min-width:0;background:transparent;border:0}
-#traffic-plot i {width:100%;background:var(--accent);border-radius:4px 4px 0 0}
-#traffic-plot button:hover i,#traffic-plot button:focus i {background:var(--green)}
+#traffic-plot {height:140px;margin-bottom:10px;border-radius:4px;cursor:crosshair}
+#traffic-plot svg {display:block;width:100%;height:100%;stroke:none}
+#traffic-plot stop {stop-color:var(--accent)}
+#traffic-plot .traffic-trend-grid {stroke:var(--line);stroke-width:1}
+#traffic-plot .traffic-trend-line {stroke:var(--accent);stroke-width:1.8}
+#traffic-plot .traffic-trend-dot,#traffic-plot .traffic-trend-marker {fill:var(--accent)}
+#traffic-plot .traffic-trend-marker {stroke:var(--surface);stroke-width:1.5}
+#traffic-plot .traffic-trend-gap {stroke:var(--accent);stroke-width:1;stroke-dasharray:3 3}
+#traffic-point {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 #traffic-list,#traffic-sites {max-height:200px;overflow:auto}
 #traffic-list div {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 14px;margin:0 5px 10px 0;overflow-wrap:anywhere}
 #traffic-list progress {width:100%;height:6px;accent-color:var(--accent);grid-column:1/-1}
@@ -733,6 +738,8 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #0062c
 #traffic select {height:32px;padding:5px 9px;font-size:11px;}
 #traffic-cards {gap:0;margin:16px 0;background:#fff;border:1px solid var(--line);border-radius:9px;overflow:hidden;}
 #traffic-cards>div {padding:11px 12px;background:#fff;border:0;border-radius:0;font-size:10px;}
+#traffic-cards>div>span,#traffic-cards small {white-space:nowrap;}
+#traffic-cards small {display:block;margin-top:3px;font-size:inherit;text-align:right;}
 #traffic-cards>div+div {border-left:1px solid var(--line);}
 #traffic-cards strong {margin-top:5px;font-size:18px;font-weight:660;letter-spacing:-.025em;}
 .traffic-charts {gap:0;margin:16px 0;border:1px solid var(--line);border-radius:9px;overflow:hidden;}
@@ -740,10 +747,23 @@ input:focus,select:focus {border-color:var(--accent);box-shadow:0 0 0 3px #0062c
 .traffic-charts>div+div {border-left:1px solid var(--line);}
 .traffic-heading {margin:0 0 12px;}
 .traffic-heading h3 {font-size:12px;}
-#traffic-plot {height:140px;}
-#traffic-plot i {border-radius:2px 2px 0 0;}
 #traffic-list div {margin-bottom:8px;font-size:11px;}
 #traffic-data>.muted {font-size:10px;}
+#traffic-logs-dialog {width:min(980px,calc(100vw - 28px));}
+.traffic-log-controls {display:flex;align-items:end;gap:10px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap;}
+.traffic-log-controls label {display:grid;gap:5px;min-width:120px;margin:0;}
+.traffic-log-controls input {width:140px;min-height:40px;}
+.traffic-log-controls .button {margin-left:auto;}
+.traffic-logs-card>#traffic-log-filters,.traffic-logs-card>#traffic-log-error,.traffic-logs-card>#traffic-log-state {margin:10px 20px 0;}
+#traffic-log-filters {overflow-wrap:anywhere;}
+#traffic-log-more[hidden] {display:none;}
+.traffic-log-list {max-height:55dvh;padding:0 20px;overflow-x:hidden;overflow-y:auto;}
+.traffic-log-row {display:grid;grid-template-columns:145px minmax(0,.8fr) 48px minmax(0,1.4fr) 70px;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);font-size:11px;min-width:0;}
+.traffic-log-row>* {min-width:0;overflow-wrap:anywhere;word-break:break-word;}
+.traffic-log-row time,.traffic-log-duration {color:var(--muted);}
+.traffic-log-domain {font-weight:600;}
+.traffic-log-status {font-variant-numeric:tabular-nums;}
+.traffic-log-duration {text-align:right;}
 dialog {width:min(520px,calc(100vw - 28px));max-height:calc(100dvh - 32px);padding:0;background:#fff;border:1px solid #d2d2d7;border-radius:14px;box-shadow:0 24px 70px #00000026;color:var(--ink);}
 dialog::backdrop {background:#1d1d1f59;}
 .dialog-card {padding:0;}
@@ -896,6 +916,8 @@ label {color:#4b4b50;font-size:11px;}
   #traffic-data {padding-inline:13px;}
   #traffic-data>.traffic-filters {align-items:stretch;}
   #traffic-data>.traffic-filters select {flex:1 1 30%;width:100%;font-size:12px;}
+  #traffic>.panel-header>.traffic-filters {width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;}
+  #traffic>.panel-header .button {min-width:0;padding-inline:6px;font-size:11px;white-space:nowrap;}
   #traffic-cards {grid-template-columns:repeat(2,minmax(0,1fr));}
   #traffic-cards>div+div {border-left:1px solid var(--line);}
   #traffic-cards>div:nth-child(odd) {border-left:0;}
@@ -906,7 +928,21 @@ label {color:#4b4b50;font-size:11px;}
   .traffic-heading select {max-width:150px;font-size:12px;}
   .dialog-card {padding:0;}
   dialog {width:100%;max-width:none;max-height:92dvh;margin:auto 0 0;border:1px solid #d2d2d7;border-bottom:0;border-radius:16px 16px 0 0;}
+  #traffic-logs-dialog {width:100%;}
   .dialog-head {padding:17px 18px 14px;}
+  .traffic-log-controls {padding:12px 18px;}
+  .traffic-log-controls label {flex:1 1 130px;}
+  .traffic-log-controls input {width:100%;min-height:44px;}
+  .traffic-log-controls .button {min-width:88px;margin-left:0;}
+  .traffic-logs-card>#traffic-log-filters,.traffic-logs-card>#traffic-log-error,.traffic-logs-card>#traffic-log-state {margin-inline:18px;}
+  .traffic-log-list {max-height:52dvh;padding:0 18px;}
+  .traffic-log-row {grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:13px 0;}
+  .traffic-log-row time {grid-column:1;}
+  .traffic-log-status {grid-column:2;grid-row:1;text-align:right;}
+  .traffic-log-domain {grid-column:1/-1;}
+  .traffic-log-path {grid-column:1/-1;}
+  .traffic-log-duration {grid-column:1/-1;text-align:left;}
+  .traffic-logs-card .dialog-head .icon-button {width:44px;height:44px;}
   .dialog-head h2 {font-size:18px;}
   .dialog-card>label,.dialog-card>.form-grid,.dialog-card>fieldset,.dialog-card>details,.dialog-card>#dns-row,.dialog-card>#redirect-dns-row,.dialog-card>#site-ddns-config,.dialog-card>#traffic-sites {margin-left:18px;margin-right:18px;}
   .dialog-card>.hint,.dialog-card>.auth-error,.dialog-card>.muted,.dialog-card>pre,.dialog-card>a,.dialog-card>.certificate-details {margin-left:18px;margin-right:18px;}

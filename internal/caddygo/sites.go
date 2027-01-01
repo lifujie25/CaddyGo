@@ -191,7 +191,8 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 			continue
 		}
 		fmt.Fprintf(&b, "\n%s://%s:%d {\n", s.scheme(), s.Domain, s.port())
-		if stats.matches(s) {
+		trackSecurity := stats.matches(s)
+		if trackSecurity {
 			fmt.Fprintf(&b, "    log {\n        output caddygo %d %s\n        format json\n    }\n", s.port(), s.Domain)
 		}
 		if s.scheme() == "https" {
@@ -211,8 +212,14 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 			}
 		}
 		rules := accessForSite(s, groups, policies)
-		if len(rules) > 0 || s.Guard != (siteGuard{}) {
+		routed := trackSecurity || len(rules) > 0 || s.Guard != (siteGuard{})
+		indent := "    "
+		if routed {
+			indent += "    "
 			b.WriteString("    route {\n")
+			if trackSecurity {
+				fmt.Fprintf(&b, "        vars %s %s\n        log_append %s {http.vars.%s}\n", securityDecision, securityPass, securityDecision, securityDecision)
+			}
 			for index, rule := range rules {
 				if len(rule.Networks) == 0 {
 					continue
@@ -223,9 +230,9 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 				} else {
 					fmt.Fprintf(&b, "        @%s client_ip %s\n", matcher, strings.Join(rule.Networks, " "))
 				}
-				fmt.Fprintf(&b, "        respond @%s 403\n", matcher)
+				writePolicyDeny(&b, matcher, securityDenyIP, trackSecurity)
 			}
-			s.Guard.writeUA(&b)
+			s.Guard.writeUA(&b, trackSecurity)
 			for _, rule := range rules {
 				if rule.Automation != nil {
 					b.WriteString(automaticBanDirective(rule.ID, *rule.Automation))
@@ -233,15 +240,22 @@ func caddyConfigWithAccess(sites []site, preview, realDNS bool, groups []listene
 			}
 		}
 		if s.kind() == "redirect" {
-			fmt.Fprintf(&b, "    redir %s %d\n", strconv.Quote(redirectDestination(s)), s.RedirectCode)
+			fmt.Fprintf(&b, "%sredir %s %d\n", indent, strconv.Quote(redirectDestination(s)), s.RedirectCode)
 		} else {
 			if s.Guard.User != "" {
-				fmt.Fprintf(&b, "        basic_auth bcrypt {\n            %s %s\n        }\n        reverse_proxy %s://%s {\n            header_up -Authorization\n        }\n", s.Guard.User, s.Guard.Hash, s.Protocol, s.Upstream)
+				if trackSecurity {
+					fmt.Fprintf(&b, "        vars %s %s\n", securityDecision, securityAuth)
+				}
+				fmt.Fprintf(&b, "        basic_auth bcrypt {\n            %s %s\n        }\n", s.Guard.User, s.Guard.Hash)
+				if trackSecurity {
+					fmt.Fprintf(&b, "        vars %s %s\n", securityDecision, securityPass)
+				}
+				fmt.Fprintf(&b, "        reverse_proxy %s://%s {\n            header_up -Authorization\n        }\n", s.Protocol, s.Upstream)
 			} else {
-				fmt.Fprintf(&b, "    reverse_proxy %s://%s\n", s.Protocol, s.Upstream)
+				fmt.Fprintf(&b, "%sreverse_proxy %s://%s\n", indent, s.Protocol, s.Upstream)
 			}
 		}
-		if len(rules) > 0 || s.Guard != (siteGuard{}) {
+		if routed {
 			b.WriteString("    }\n")
 		}
 		b.WriteString("}\n")

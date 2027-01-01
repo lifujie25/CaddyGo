@@ -88,7 +88,7 @@ func (g siteGuard) validate(s site) error {
 	}
 	return nil
 }
-func (g siteGuard) writeUA(b *strings.Builder) {
+func (g siteGuard) writeUA(b *strings.Builder, trackSecurity bool) {
 	if g.Mode == "" {
 		return
 	}
@@ -100,6 +100,16 @@ func (g siteGuard) writeUA(b *strings.Builder) {
 	if g.Mode == "allow" {
 		negate = "not "
 	}
-	fmt.Fprintf(b, "        @blockedUA %sheader_regexp User-Agent (?i)(%s)\n        respond @blockedUA 403\n", negate, strings.Join(words, "|"))
+	fmt.Fprintf(b, "        @blockedUA %sheader_regexp User-Agent (?i)(%s)\n", negate, strings.Join(words, "|"))
+	writePolicyDeny(b, "blockedUA", securityDenyUA, trackSecurity)
 }
+
+func writePolicyDeny(b *strings.Builder, matcher, decision string, trackSecurity bool) {
+	if !trackSecurity {
+		fmt.Fprintf(b, "        respond @%s 403\n", matcher)
+		return
+	}
+	fmt.Fprintf(b, "        route @%s {\n            vars %s %s\n            respond 403\n        }\n", matcher, securityDecision, decision)
+}
+
 func (s site) publicSite() site { s.Guard.Hash = ""; return s }
